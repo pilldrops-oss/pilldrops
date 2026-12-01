@@ -362,6 +362,31 @@ func TestALiveTunnelEndsAtExpiry(t *testing.T) {
 	}
 }
 
+func TestALiveTunnelFollowsAChangedExpiry(t *testing.T) {
+	old := shareRefreshEvery
+	shareRefreshEvery = 20 * time.Millisecond
+	defer func() { shareRefreshEvery = old }()
+	s := shareServer(t)
+	var skew atomic.Int64
+	s.now = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
+	srv := httptest.NewServer(s.Routes())
+	defer srv.Close()
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
+	defer local.Close()
+	m := decodeJSON(t, apiReq(t, s, "POST", "u:one", "/v1/shares", `{"ttl_seconds":60}`))
+	name, id := m["name"].(string), m["id"].(string)
+	startShareClient(t, srv.URL, id, m["tunnel_token"].(string), strings.TrimPrefix(local.URL, "http://"))
+	waitFor(t, func() bool { return s.shares.get(name) != nil })
+	if w := apiReq(t, s, "PATCH", "u:one", "/v1/shares/"+id, `{"ttl_seconds":0}`); w.Code != http.StatusOK {
+		t.Fatalf("set never = %d %s", w.Code, w.Body)
+	}
+	waitFor(t, func() bool { return s.shares.get(name).expiresAt.Load() == 0 })
+	skew.Store(int64(time.Hour))
+	if r := visit(t, srv.URL, name+"."+testShareDomain, "GET", "/", nil, nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("link past the old expiry = %d", r.StatusCode)
+	}
+}
+
 func TestTunnelGetsAKeepaliveMessage(t *testing.T) {
 	old := sharePingEvery
 	sharePingEvery = 20 * time.Millisecond

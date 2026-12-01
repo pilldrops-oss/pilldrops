@@ -1508,7 +1508,7 @@
                 "properties": {
                   "ttl_seconds": {
                     "type": "integer",
-                    "description": "How long the link lives, 1 to 86400. Default 28800 (8 hours)."
+                    "description": "How long the link lives, in seconds. 0 or absent: it never expires and lives until stopped."
                   }
                 }
               }
@@ -1594,6 +1594,56 @@
       }
     },
     "/v1/shares/{id}": {
+      "patch": {
+        "summary": "Change when a share link expires",
+        "description": "Sets the expiry of an open share link: ttl_seconds from now, or 0 so it never expires. A live link follows the change within seconds.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ttl_seconds"
+                ],
+                "properties": {
+                  "ttl_seconds": {
+                    "type": "integer",
+                    "description": "Seconds from now until the link ends; 0 means it never expires."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "integer",
+                      "description": "Unix seconds; 0 means never."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
       "delete": {
         "summary": "Stop a share link",
         "parameters": [
@@ -2984,7 +3034,7 @@
           },
           "expires_at": {
             "type": "integer",
-            "description": "Unix seconds."
+            "description": "Unix seconds; 0 means the link never expires."
           }
         }
       },
@@ -3031,7 +3081,8 @@
             "type": "integer"
           },
           "expires_at": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Unix seconds; 0 means the link never expires."
           },
           "last_seen_at": {
             "type": "integer",

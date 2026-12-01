@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   listConnectors, createConnector, revokeConnector, listConnectorKeys, createConnectorKey,
   revokeConnectorKey, listConnectorConnections, listTagGrants, grantTag, revokeTagGrant,
-  listShares, stopShare,
+  listShares, stopShare, setShareExpiry,
 } from '../api'
 import type { Connector, ConnectorKey, GrantKind, PrivateConnection, ShareLink, TagGrant } from '../types'
 import { useToast } from '../components/Toast'
@@ -30,6 +30,14 @@ const bytes = (n: number) => {
 }
 
 const ago = (unixSecs: number) => timeAgo(unixSecs * 1000)
+
+const EXPIRY_CHOICES = [
+  { ttl: 0, label: 'Never expire' },
+  { ttl: 3600, label: '1 hour from now' },
+  { ttl: 8 * 3600, label: '8 hours from now' },
+  { ttl: 24 * 3600, label: '1 day from now' },
+  { ttl: 7 * 24 * 3600, label: '7 days from now' },
+]
 
 function useCopy() {
   const toast = useToast()
@@ -80,13 +88,21 @@ export default function Connectors() {
     try { await revokeConnector(c.id); setOpen(o => (o?.id === c.id ? null : o)); toast.success(`${c.name} removed`); await refresh() } catch (err) { toast.error(errText(err)) }
   }
 
+  const changeExpiry = async (s: ShareLink, ttl: number) => {
+    try {
+      await setShareExpiry(s.id, ttl)
+      toast.success(ttl === 0 ? 'This link now never expires' : 'Expiry changed')
+      await refresh()
+    } catch (err) { toast.error(errText(err)) }
+  }
+
   const stop = async (s: ShareLink) => {
     if (!await confirm({ title: 'Stop this share link?', body: `${s.url} stops answering and the CLI serving it exits. A new link gets a new name.`, danger: true })) return
     try { await stopShare(s.id); toast.success('Share link stopped'); await refresh() } catch (err) { toast.error(errText(err)) }
   }
 
   if (access && !access.privateAccess && !access.shareLinks) {
-    return <div className="wrap"><h1 className="h1">Connectors</h1><p className="vault-empty">This server offers neither share links nor private access. An operator turns them on with SHARE_DOMAIN and PRIVATE_INGRESS.</p></div>
+    return <div className="wrap"><h1 className="h1">Tunnels</h1><p className="vault-empty">This server offers neither share links nor private access. An operator turns them on with SHARE_DOMAIN and PRIVATE_INGRESS.</p></div>
   }
 
   const openShares = shares.filter(s => s.state === 'open')
@@ -101,7 +117,7 @@ export default function Connectors() {
     <div className="wrap">
       <div className="h1row">
         <div>
-          <h1 className="h1">Connectors</h1>
+          <h1 className="h1">Tunnels</h1>
           {!loading && (
             <p>
               {live === 0 && waiting === 0 && 'Nothing connected yet.'}
@@ -148,12 +164,18 @@ export default function Connectors() {
                       <tr key={s.id} className={isOpen ? undefined : 'ended'}>
                         <td>{isOpen ? <a className="share-link" href={s.url} target="_blank" rel="noreferrer">{s.url.replace(/^https?:\/\//, '')}</a> : <span className="port">{s.url.replace(/^https?:\/\//, '')}</span>}</td>
                         <td>
-                          {isOpen && s.connected && <><span className="pill run"><span className="pd" />Live</span> <span className="hint">seen {ago(s.last_seen_at)}</span></>}
-                          {isOpen && !s.connected && <><span className="pill pau"><span className="pd" />Not connected</span> <span className="hint">{s.last_seen_at ? `last seen ${ago(s.last_seen_at)}` : 'never connected'}</span></>}
+                          {isOpen && s.connected && <><span className="pill run"><span className="pd" />Live</span><div className="hint">seen {ago(s.last_seen_at)}</div></>}
+                          {isOpen && !s.connected && <><span className="pill pau"><span className="pd" />Not connected</span><div className="hint">{s.last_seen_at ? `last seen ${ago(s.last_seen_at)}` : 'never connected'}</div></>}
                           {!isOpen && <span className="chip">{s.state[0].toUpperCase() + s.state.slice(1)}</span>}
                         </td>
                         <td>{ago(s.created_at)}</td>
-                        <td>{isOpen ? `in ${formatCountdown(s.expires_at, now)}` : '—'}</td>
+                        <td>{isOpen ? (
+                          <select className="sel share-expiry" aria-label={`Expiry for ${s.name}`} value=""
+                            onChange={e => void changeExpiry(s, Number(e.target.value))}>
+                            <option value="" disabled>{s.expires_at ? `in ${formatCountdown(s.expires_at, now)}` : 'Never'}</option>
+                            {EXPIRY_CHOICES.map(c => <option key={c.ttl} value={c.ttl}>{c.label}</option>)}
+                          </select>
+                        ) : '—'}</td>
                         <td className="port">{bytes(s.bytes_in)} / {bytes(s.bytes_out)}</td>
                         <td>{isOpen && (
                           <div className="row-act">

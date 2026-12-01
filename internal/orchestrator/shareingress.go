@@ -126,6 +126,8 @@ type shareTunnel struct {
 
 	open    atomic.Int64
 	in, out atomic.Int64
+	// expiresAt follows the row, so a changed expiry reaches a live link; 0 means never.
+	expiresAt atomic.Int64
 
 	connMu sync.Mutex
 	conns  map[*countedConn]struct{}
@@ -134,7 +136,10 @@ type shareTunnel struct {
 	once sync.Once
 }
 
-func (t *shareTunnel) expired(now time.Time) bool { return now.Unix() >= t.share.ExpiresAt }
+func (t *shareTunnel) expired(now time.Time) bool {
+	e := t.expiresAt.Load()
+	return e != 0 && now.Unix() >= e
+}
 
 func (t *shareTunnel) send(msg map[string]any) error {
 	t.writeMu.Lock()
@@ -320,6 +325,7 @@ func (s *Server) handleShareControl(w http.ResponseWriter, r *http.Request) {
 		maxConns: int64(config.Int("SHARE_MAX_CONNS", 64)),
 		done:     make(chan struct{}),
 	}
+	t.expiresAt.Store(sh.ExpiresAt)
 	t.proxy, t.transport = s.newShareProxy(t)
 	// Read before put, so a test's restore of them is ordered after.
 	refreshEvery, pingEvery := shareRefreshEvery, sharePingEvery
@@ -404,6 +410,7 @@ func (s *Server) superviseShare(st *store.Store, t *shareTunnel, refreshEvery, p
 				t.end(state)
 				return
 			}
+			t.expiresAt.Store(sh.ExpiresAt)
 		}
 	}
 }
