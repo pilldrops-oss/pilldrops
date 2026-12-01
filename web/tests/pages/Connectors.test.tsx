@@ -100,6 +100,13 @@ describe('Connectors', () => {
     expect(api.listShares).not.toHaveBeenCalled()
   })
 
+  it('does not claim nothing is connected before the lists load', async () => {
+    vi.mocked(api.listConnectors).mockReturnValue(new Promise(() => {}))
+    renderPage()
+    expect(await screen.findByText('Loading…')).toBeInTheDocument()
+    expect(screen.queryByText('Nothing connected yet.')).not.toBeInTheDocument()
+  })
+
   it('shows share links alone when private access is off', async () => {
     vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: false, share_links: true } as never)
     vi.mocked(api.listShares).mockResolvedValue([share()])

@@ -102,12 +102,14 @@ export default function Connectors() {
       <div className="h1row">
         <div>
           <h1 className="h1">Connectors</h1>
-          <p>
-            {live === 0 && waiting === 0 && 'Nothing connected yet.'}
-            {live > 0 && <b>{live} connected</b>}
-            {live > 0 && waiting > 0 && ' · '}
-            {waiting > 0 && <em>{waiting} not connected</em>}
-          </p>
+          {!loading && (
+            <p>
+              {live === 0 && waiting === 0 && 'Nothing connected yet.'}
+              {live > 0 && <b>{live} connected</b>}
+              {live > 0 && waiting > 0 && ' · '}
+              {waiting > 0 && <em>{waiting} not connected</em>}
+            </p>
+          )}
         </div>
       </div>
 
