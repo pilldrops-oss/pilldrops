@@ -135,6 +135,15 @@ function UserNav() {
           </svg>
           Volumes
         </NavLink>
+        {!IS_LOCAL_RUNTIME && (connect?.privateAccess || connect?.shareLinks) && (
+          <NavLink to="/tunnels" className={({ isActive }) => isActive ? 'on' : ''}>
+            <svg viewBox="0 0 24 24">
+              <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4" />
+            </svg>
+            Tunnels
+            {live > 0 && <span className="pill run nav-live" aria-label={`${live} connected`}><span className="pd" />{live}</span>}
+          </NavLink>
+        )}
         {!IS_LOCAL_RUNTIME && (
           <NavLink to="/domains" className={({ isActive }) => isActive ? 'on' : ''}>
             <svg viewBox="0 0 24 24">
@@ -142,15 +151,6 @@ function UserNav() {
               <path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18" />
             </svg>
             Domains
-          </NavLink>
-        )}
-        {!IS_LOCAL_RUNTIME && (connect?.privateAccess || connect?.shareLinks) && (
-          <NavLink to="/connectors" className={({ isActive }) => isActive ? 'on' : ''}>
-            <svg viewBox="0 0 24 24">
-              <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4" />
-            </svg>
-            Connectors
-            {live > 0 && <span className="pill run nav-live" aria-label={`${live} connected`}><span className="pd" />{live}</span>}
           </NavLink>
         )}
         <NavLink to="/webhooks" className={({ isActive }) => isActive ? 'on' : ''}>

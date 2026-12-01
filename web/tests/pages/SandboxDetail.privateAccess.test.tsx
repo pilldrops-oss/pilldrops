@@ -139,11 +139,11 @@ describe('sandbox detail private access', () => {
     expect(screen.queryByText('Private access')).not.toBeInTheDocument()
   })
 
-  it('points to Connectors when there are none', async () => {
+  it('points to Tunnels when there are none', async () => {
     vi.mocked(api.listConnectors).mockResolvedValue([])
     await renderPage()
     expect(await screen.findByText(/No connectors yet/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/connectors')
+    expect(screen.getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/tunnels')
   })
 
   it('toasts a failed connector fetch', async () => {

@@ -58,7 +58,8 @@ export default function App() {
           <Route path="sandbox/:id" element={<SandboxDetail />} />
           <Route path="deploy" element={<Deploy />} />
           <Route path="domains" element={<Domains />} />
-          <Route path="connectors" element={<Connectors />} />
+          <Route path="tunnels" element={<Connectors />} />
+          <Route path="connectors" element={<Navigate to="/tunnels" replace />} />
           <Route path="volumes" element={<Volumes />} />
           <Route path="webhooks" element={<Webhooks />} />
           <Route path="t/:id" element={<TemplateDetail />} />

@@ -27,10 +27,10 @@ function renderShell() {
 }
 
 describe('Shell connectors nav', () => {
-  it('shows Connectors when the server offers private access', async () => {
+  it('shows Tunnels when the server offers private access', async () => {
     vi.mocked(getCapabilities).mockResolvedValue({ custom_domains: false, private_access: true })
     renderShell()
-    expect(await screen.findByRole('link', { name: /Connectors/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /Tunnels/ })).toBeInTheDocument()
   })
 
   it('hides it otherwise', async () => {
@@ -38,13 +38,13 @@ describe('Shell connectors nav', () => {
     renderShell()
     await screen.findByRole('link', { name: /Vault/ })
     await Promise.resolve()
-    expect(screen.queryByRole('link', { name: /Connectors/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Tunnels/ })).toBeNull()
   })
 
-  it('shows Connectors when the server offers share links only', async () => {
+  it('shows Tunnels when the server offers share links only', async () => {
     vi.mocked(getCapabilities).mockResolvedValue({ custom_domains: false, private_access: false, share_links: true })
     renderShell()
-    expect(await screen.findByRole('link', { name: /Connectors/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /Tunnels/ })).toBeInTheDocument()
   })
 
   it('counts what is connected right now', async () => {

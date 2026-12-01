@@ -64,7 +64,7 @@ export default function PrivateAccessPanel({ sandboxId }: { sandboxId: string })
               }}>Remove</button>}</td>}
             </tr>))}</tbody></table>
         )}
-        {canChange && connectors.length === 0 && <p className="vault-empty">No connectors yet. <Link to="/connectors">Create one</Link>.</p>}
+        {canChange && connectors.length === 0 && <p className="vault-empty">No connectors yet. <Link to="/tunnels">Create one</Link>.</p>}
         {canChange && connectors.length > 0 && (
           <form className="vault-add" onSubmit={async e => {
             e.preventDefault()

@@ -102,7 +102,7 @@ export default function Connectors() {
   }
 
   if (access && !access.privateAccess && !access.shareLinks) {
-    return <div className="wrap"><h1 className="h1">Connectors</h1><p className="vault-empty">This server offers neither share links nor private access. An operator turns them on with SHARE_DOMAIN and PRIVATE_INGRESS.</p></div>
+    return <div className="wrap"><h1 className="h1">Tunnels</h1><p className="vault-empty">This server offers neither share links nor private access. An operator turns them on with SHARE_DOMAIN and PRIVATE_INGRESS.</p></div>
   }
 
   const openShares = shares.filter(s => s.state === 'open')
@@ -117,7 +117,7 @@ export default function Connectors() {
     <div className="wrap">
       <div className="h1row">
         <div>
-          <h1 className="h1">Connectors</h1>
+          <h1 className="h1">Tunnels</h1>
           {!loading && (
             <p>
               {live === 0 && waiting === 0 && 'Nothing connected yet.'}

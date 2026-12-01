@@ -3,7 +3,7 @@ import { getCapabilities, listConnectors, listShares } from '../api'
 
 export interface ConnectAccess { privateAccess: boolean; shareLinks: boolean }
 
-// What the Connectors tab can show on this server; null until known, both off when the answer cannot be read.
+// What the Tunnels tab can show on this server; null until known, both off when the answer cannot be read.
 export function useConnectAccess(): ConnectAccess | null {
   const [access, setAccess] = useState<ConnectAccess | null>(null)
   useEffect(() => {
