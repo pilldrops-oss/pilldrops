@@ -12,7 +12,7 @@ vi.mock('../../src/api', () => ({
   listConnectorKeys: vi.fn(), createConnectorKey: vi.fn(), revokeConnectorKey: vi.fn(),
   listConnectorConnections: vi.fn(), getCapabilities: vi.fn(),
   listTagGrants: vi.fn(), grantTag: vi.fn(), revokeTagGrant: vi.fn(),
-  listShares: vi.fn(), stopShare: vi.fn(),
+  listShares: vi.fn(), stopShare: vi.fn(), setShareExpiry: vi.fn(),
 }))
 vi.mock('../../src/hooks/useOrgRole', () => ({ useOrgRole: vi.fn(() => 'owner') }))
 import { useOrgRole } from '../../src/hooks/useOrgRole'
@@ -44,6 +44,7 @@ beforeEach(() => {
   vi.mocked(api.revokeTagGrant).mockReset().mockResolvedValue(undefined as never)
   vi.mocked(api.listShares).mockReset().mockResolvedValue([])
   vi.mocked(api.stopShare).mockReset().mockResolvedValue(undefined as never)
+  vi.mocked(api.setShareExpiry).mockReset().mockResolvedValue({ id: 'sh_1', expires_at: 0 })
   vi.mocked(useOrgRole).mockReturnValue('owner')
 })
 
@@ -133,6 +134,26 @@ describe('Connectors', () => {
     expect(within(old).getByText('Closed')).toBeInTheDocument()
     expect(within(old).queryByRole('button', { name: 'Stop old' })).not.toBeInTheDocument()
     expect(screen.getByText('1 connected')).toBeInTheDocument()
+  })
+
+  it('shows Never for a link with no expiry', async () => {
+    vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: false, share_links: true } as never)
+    vi.mocked(api.listShares).mockResolvedValue([share({ expires_at: 0 })])
+    renderPage()
+    const pick = await screen.findByLabelText('Expiry for calm-otter-abc12345')
+    expect(within(pick).getByRole('option', { name: 'Never' })).toBeInTheDocument()
+  })
+
+  it('lets a user remove or set a link expiry', async () => {
+    vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: false, share_links: true } as never)
+    vi.mocked(api.listShares).mockResolvedValue([share()])
+    renderPage()
+    const pick = await screen.findByLabelText('Expiry for calm-otter-abc12345')
+    expect(within(pick).getByRole('option', { name: /^in / })).toBeInTheDocument()
+    await userEvent.selectOptions(pick, 'Never expire')
+    await waitFor(() => expect(api.setShareExpiry).toHaveBeenCalledWith('sh_1', 0))
+    await userEvent.selectOptions(pick, '7 days from now')
+    await waitFor(() => expect(api.setShareExpiry).toHaveBeenCalledWith('sh_1', 604800))
   })
 
   it('asks before stopping a share link', async () => {

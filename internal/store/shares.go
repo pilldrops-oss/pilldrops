@@ -8,7 +8,7 @@ import (
 
 // A share is a public link to an app on a developer's own machine. The row is
 // what lets a link survive an ingress restart and a takedown stick. Times are
-// unix seconds; 0 means not yet.
+// unix seconds; 0 means not yet, and an ExpiresAt of 0 means the link never expires.
 
 // Share is one row of shares.
 type Share struct {
@@ -27,7 +27,7 @@ func (s Share) State(now int64) string {
 		return "blocked"
 	case s.ClosedAt != 0:
 		return "closed"
-	case now >= s.ExpiresAt:
+	case s.ExpiresAt != 0 && now >= s.ExpiresAt:
 		return "expired"
 	}
 	return "open"
@@ -94,7 +94,7 @@ func (s *Store) CountActiveShares(ctx context.Context, org string, now, staleBef
 	var n int
 	err := s.queryRow(ctx,
 		`SELECT COUNT(*) FROM shares WHERE org_id = ? AND closed_at = 0 AND blocked_at = 0
-		 AND expires_at > ? AND (last_seen_at > ? OR created_at > ?)`,
+		 AND (expires_at = 0 OR expires_at > ?) AND (last_seen_at > ? OR created_at > ?)`,
 		org, now, staleBefore, staleBefore).Scan(&n)
 	return n, err
 }
@@ -105,7 +105,7 @@ func (s *Store) CountConnectedShares(ctx context.Context, org, except string, no
 	var n int
 	err := s.queryRow(ctx,
 		`SELECT COUNT(*) FROM shares WHERE org_id = ? AND id <> ? AND closed_at = 0 AND blocked_at = 0
-		 AND expires_at > ? AND last_seen_at > ?`,
+		 AND (expires_at = 0 OR expires_at > ?) AND last_seen_at > ?`,
 		org, except, now, staleBefore).Scan(&n)
 	return n, err
 }
@@ -120,6 +120,19 @@ func (s *Store) TouchShare(ctx context.Context, id string, now int64) error {
 // answers false, which the caller reports as a 404.
 func (s *Store) CloseShare(ctx context.Context, org, id string, now int64) (bool, error) {
 	res, err := s.exec(ctx, `UPDATE shares SET closed_at = ? WHERE id = ? AND org_id = ? AND closed_at = 0`, now, id, org)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// SetShareExpiry changes when an open share ends; 0 means never. Org-scoped like
+// CloseShare, and an ended share answers false.
+func (s *Store) SetShareExpiry(ctx context.Context, org, id string, expiresAt, now int64) (bool, error) {
+	res, err := s.exec(ctx,
+		`UPDATE shares SET expires_at = ? WHERE id = ? AND org_id = ? AND closed_at = 0 AND blocked_at = 0
+		 AND (expires_at = 0 OR expires_at > ?)`, expiresAt, id, org, now)
 	if err != nil {
 		return false, err
 	}

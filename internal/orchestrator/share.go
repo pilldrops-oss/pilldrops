@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -29,9 +30,7 @@ import (
 )
 
 const (
-	shareDefaultTTL = 8 * time.Hour
-	shareMaxTTL     = 24 * time.Hour
-	shareTokenTTL   = 5 * time.Minute
+	shareTokenTTL = 5 * time.Minute
 	// shareStaleAfter is how long an unseen share keeps its slot in the org limit.
 	shareStaleAfter = 2 * time.Minute
 	shareNameTries  = 5
@@ -196,6 +195,7 @@ func (s *Server) registerShareRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/shares", s.auth(s.handleShareList))
 	mux.HandleFunc("POST /v1/shares", s.auth(s.handleShareCreate))
 	mux.HandleFunc("POST /v1/shares/{id}/token", s.auth(s.handleShareToken))
+	mux.HandleFunc("PATCH /v1/shares/{id}", s.auth(s.handleShareExpiry))
 	mux.HandleFunc("DELETE /v1/shares/{id}", s.auth(s.handleShareDelete))
 	mux.HandleFunc("POST /v1/admin/shares/{name}/block", s.authOperator(s.handleShareBlock))
 }
@@ -253,15 +253,12 @@ func (s *Server) handleShareCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	ttl := shareDefaultTTL
-	if body.TTLSeconds != 0 {
-		ttl = time.Duration(body.TTLSeconds) * time.Second
-	}
-	if ttl <= 0 || ttl > shareMaxTTL {
-		writeErr(w, http.StatusBadRequest, `"ttl_seconds" must be between 1 and 86400`)
+	now, org := s.now(), fastOrg(r)
+	expiresAt, ok := shareExpiry(now, body.TTLSeconds)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, shareTTLError)
 		return
 	}
-	now, org := s.now(), fastOrg(r)
 	if limit := config.Int("SHARE_MAX_PER_ORG", 5); limit > 0 {
 		n, err := st.CountActiveShares(r.Context(), org, now.Unix(), now.Add(-shareStaleAfter).Unix())
 		if err != nil {
@@ -275,7 +272,7 @@ func (s *Server) handleShareCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	keyID, _ := callerKey(r.Context())
-	sh := store.Share{OrgID: org, CreatedBy: keyID, CreatedAt: now.Unix(), ExpiresAt: now.Add(ttl).Unix()}
+	sh := store.Share{OrgID: org, CreatedBy: keyID, CreatedAt: now.Unix(), ExpiresAt: expiresAt}
 	var err error
 	for range shareNameTries {
 		if sh.ID, err = newShareID(); err != nil {
@@ -290,6 +287,51 @@ func (s *Server) handleShareCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeErr(w, http.StatusInternalServerError, err.Error())
+}
+
+const shareTTLError = `"ttl_seconds" must be 0 (never expires) or a positive number of seconds`
+
+// shareExpiry turns a requested lifetime into an expiry time; 0 means the link never expires.
+func shareExpiry(now time.Time, ttlSeconds int64) (int64, bool) {
+	if ttlSeconds == 0 {
+		return 0, true
+	}
+	if ttlSeconds < 0 || ttlSeconds > math.MaxInt64-now.Unix() {
+		return 0, false
+	}
+	return now.Unix() + ttlSeconds, true
+}
+
+// handleShareExpiry changes when an open share ends: ttl_seconds from now, or 0 for never.
+func (s *Server) handleShareExpiry(w http.ResponseWriter, r *http.Request) {
+	st := s.projectStore(w)
+	if st == nil {
+		return
+	}
+	var body struct {
+		TTLSeconds *int64 `json:"ttl_seconds"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TTLSeconds == nil {
+		writeErr(w, http.StatusBadRequest, `"ttl_seconds" is required`)
+		return
+	}
+	now := s.now()
+	expiresAt, ok := shareExpiry(now, *body.TTLSeconds)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, shareTTLError)
+		return
+	}
+	id := r.PathValue("id")
+	ok, err := st.SetShareExpiry(r.Context(), fastOrg(r), id, expiresAt, now.Unix())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusNotFound, "share not found or already ended")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "expires_at": expiresAt})
 }
 
 // handleShareToken lets a reconnecting CLI back in. 410 tells it to stop trying.

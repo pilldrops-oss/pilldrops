@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/pilldrops-oss/pilldrops/internal/store"
 )
@@ -51,14 +52,65 @@ func TestShareCreateAnswersALinkAndToken(t *testing.T) {
 
 func TestShareCreateChecksTTL(t *testing.T) {
 	s := shareServer(t)
-	if w := apiReq(t, s, "POST", "u:one", "/v1/shares", `{"ttl_seconds":90000}`); w.Code != http.StatusBadRequest {
-		t.Fatalf("over max = %d", w.Code)
+	now := time.Unix(1_800_000_000, 0)
+	s.now = func() time.Time { return now }
+	for _, c := range []struct {
+		body    string
+		code    int
+		expires float64
+	}{
+		{`{}`, http.StatusCreated, 0},
+		{`{"ttl_seconds":0}`, http.StatusCreated, 0},
+		{`{"ttl_seconds":3600}`, http.StatusCreated, float64(now.Unix() + 3600)},
+		{`{"ttl_seconds":2592000}`, http.StatusCreated, float64(now.Unix() + 2592000)},
+		{`{"ttl_seconds":-1}`, http.StatusBadRequest, 0},
+		{`{"ttl_seconds":9223372036854775807}`, http.StatusBadRequest, 0},
+	} {
+		w := apiReq(t, s, "POST", "u:one", "/v1/shares", c.body)
+		if w.Code != c.code {
+			t.Fatalf("%s = %d %s", c.body, w.Code, w.Body)
+		}
+		if c.code == http.StatusCreated && decodeJSON(t, w)["expires_at"] != c.expires {
+			t.Fatalf("%s expires_at = %s, want %v", c.body, w.Body, c.expires)
+		}
 	}
-	if w := apiReq(t, s, "POST", "u:one", "/v1/shares", `{"ttl_seconds":-1}`); w.Code != http.StatusBadRequest {
-		t.Fatalf("negative = %d", w.Code)
+}
+
+func TestANeverExpiringShareStaysOpen(t *testing.T) {
+	s := shareServer(t)
+	id := decodeJSON(t, apiReq(t, s, "POST", "u:one", "/v1/shares", `{}`))["id"].(string)
+	s.now = func() time.Time { return time.Now().Add(10 * 365 * 24 * time.Hour) }
+	if w := apiReq(t, s, "POST", "u:one", "/v1/shares/"+id+"/token", ""); w.Code != http.StatusOK {
+		t.Fatalf("token ten years on = %d %s", w.Code, w.Body)
 	}
-	if w := apiReq(t, s, "POST", "u:one", "/v1/shares", `{"ttl_seconds":3600}`); w.Code != http.StatusCreated {
-		t.Fatalf("in range = %d", w.Code)
+}
+
+func TestShareExpiryCanBeChanged(t *testing.T) {
+	s := shareServer(t)
+	now := time.Unix(1_800_000_000, 0)
+	s.now = func() time.Time { return now }
+	id := decodeJSON(t, apiReq(t, s, "POST", "u:one", "/v1/shares", `{}`))["id"].(string)
+	expiry := func() int64 {
+		sh, _, _ := s.st.Load().ShareByID(t.Context(), id)
+		return sh.ExpiresAt
+	}
+	if w := apiReq(t, s, "PATCH", "u:one", "/v1/shares/"+id, `{"ttl_seconds":7200}`); w.Code != http.StatusOK || expiry() != now.Unix()+7200 {
+		t.Fatalf("set 2h = %d %s, row %d", w.Code, w.Body, expiry())
+	}
+	if w := apiReq(t, s, "PATCH", "u:one", "/v1/shares/"+id, `{"ttl_seconds":0}`); w.Code != http.StatusOK || expiry() != 0 {
+		t.Fatalf("set never = %d %s, row %d", w.Code, w.Body, expiry())
+	}
+	for _, c := range []struct{ org, body string }{{"u:one", `{}`}, {"u:one", `{"ttl_seconds":-5}`}} {
+		if w := apiReq(t, s, "PATCH", c.org, "/v1/shares/"+id, c.body); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s = %d", c.body, w.Code)
+		}
+	}
+	if w := apiReq(t, s, "PATCH", "u:two", "/v1/shares/"+id, `{"ttl_seconds":60}`); w.Code != http.StatusNotFound {
+		t.Fatalf("another org = %d", w.Code)
+	}
+	apiReq(t, s, "DELETE", "u:one", "/v1/shares/"+id, "")
+	if w := apiReq(t, s, "PATCH", "u:one", "/v1/shares/"+id, `{"ttl_seconds":60}`); w.Code != http.StatusNotFound {
+		t.Fatalf("closed share = %d", w.Code)
 	}
 }
 

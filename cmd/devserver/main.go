@@ -126,6 +126,7 @@ func registerFleetPassthrough(r chi.Router, passthrough http.HandlerFunc) {
 		r.Post(pat, passthrough)
 		r.Delete(pat, passthrough)
 	}
+	r.Patch("/v1/shares/{id}", passthrough)
 }
 
 // maskKey renders a key as prefix…suffix without panicking on short keys.

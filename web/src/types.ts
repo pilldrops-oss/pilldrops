@@ -743,7 +743,7 @@ export interface Volume {
 
 export interface ConnectorTarget { name: string; port: number; host?: string }
 export interface Connector { id: string; name: string; created_at: number; last_seen_at: number; instances: number; online: boolean; targets: ConnectorTarget[]; subnets: string[]; dns: { suffixes: string[] } }
-/** ShareLink is GET /v1/shares: a public link to an app on a developer's machine. connected means its CLI was seen in the last two minutes. */
+/** ShareLink is GET /v1/shares: a public link to an app on a developer's machine. connected means its CLI was seen in the last two minutes; expires_at 0 means it never expires. */
 export interface ShareLink { id: string; name: string; url: string; state: 'open' | 'closed' | 'expired' | 'blocked'; connected: boolean; created_at: number; expires_at: number; last_seen_at: number; closed_at: number; bytes_in: number; bytes_out: number }
 export interface ConnectorKey { id: string; created_at: number; last_used_at: number }
 export type GrantKind = 'target' | 'subnet' | 'dns'

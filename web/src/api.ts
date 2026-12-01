@@ -428,6 +428,9 @@ export const removeDomain = (host: string) =>
 export const listShares = async () =>
   (await request<{ shares: ShareLink[] }>('GET', '/v1/shares', undefined)).shares
 export const stopShare = (id: string) => request<void>('DELETE', `/v1/shares/${encodeURIComponent(id)}`, undefined)
+/** setShareExpiry ends an open link ttlSeconds from now; 0 means it never expires. */
+export const setShareExpiry = (id: string, ttlSeconds: number) =>
+  request<{ id: string; expires_at: number }>('PATCH', `/v1/shares/${encodeURIComponent(id)}`, { ttl_seconds: ttlSeconds })
 
 export const listConnectors = async () =>
   (await request<{ connectors: Connector[] }>('GET', '/v1/connectors', undefined)).connectors
