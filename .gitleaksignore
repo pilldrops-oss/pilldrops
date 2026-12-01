@@ -19,3 +19,9 @@
 # A 63-character private target name in TestValidPrivateName, the longest a
 # label may be. It is a made-up string of digits, not a credential.
 05a77629a6f524d71e17e64509d8a3dc144e7fb4:internal/sandbox/private_test.go:generic-api-key:7
+
+# Commit 808bcac (pilldrops #101): the made-up ?token= values in TestOnlyThePreviewCredentialsAreDropped
+# (a Vite-style 12-character token and a reset-link token). They stand in for an
+# application's own token to prove the preview proxy passes it through; they
+# authenticate nothing. Both matches are on line 61.
+808bcac5f6ff351bbea5f5fc67715e85aa944e1e:internal/proxy/credentialleak_test.go:generic-api-key:61
