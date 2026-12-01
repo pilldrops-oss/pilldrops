@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"testing"
+	"time"
 )
 
 // legacyBrowserToken is the retired id-only construction the current one must differ from.
@@ -121,4 +122,27 @@ func flip(s string) string {
 		b[0] = 'A'
 	}
 	return string(b)
+}
+
+// Every minted browser token has the shape; an application's own token values do not.
+func TestLooksLikeBrowser(t *testing.T) {
+	for _, exp := range []time.Time{time.Unix(1, 0), time.Now(), time.Now().Add(BrowserTTL), time.Unix(1<<40, 0)} {
+		for _, id := range []string{"sb-1", "sb-1796133031311-f9c816ea"} {
+			if tok := BrowserAt([]byte("k"), id, 5173, "org", exp); !LooksLikeBrowser(tok) {
+				t.Errorf("LooksLikeBrowser(%q) = false for a minted token", tok)
+			}
+		}
+	}
+	for _, s := range []string{
+		"", "x", "Xy3_9kQ-aB0z", "reset-abc123", ".", "abc.", ".abcdefghijklmnopqrstuv",
+		"ABC.abcdefghijklmnopqrstuv",  // expiry is lowercase base36
+		"abc.abcdefghijklmnopqrstu",   // 21-char mac
+		"abc.abcdefghijklmnopqrstuvw", // 23-char mac
+		"abc.abcdefghijklmnopqrst+/",  // not URL-safe base64
+		"a.b.abcdefghijklmnopqrstuv",
+	} {
+		if LooksLikeBrowser(s) {
+			t.Errorf("LooksLikeBrowser(%q) = true, want false", s)
+		}
+	}
 }

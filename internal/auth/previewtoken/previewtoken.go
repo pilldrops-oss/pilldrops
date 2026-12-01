@@ -81,6 +81,27 @@ func browserMAC(key []byte, id string, port int, gen, expS string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))[:22]
 }
 
+// LooksLikeBrowser reports whether s has the shape Browser mints, "<base36>.<22-char mac>",
+// without checking the mac. It lets a hop that holds no key tell the preview's own token
+// apart from an application's ?token= (a reset link, Vite's HMR socket).
+func LooksLikeBrowser(s string) bool {
+	expS, sig, ok := strings.Cut(s, ".")
+	if !ok || expS == "" || len(sig) != 22 {
+		return false
+	}
+	for _, c := range expS {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'z') {
+			return false
+		}
+	}
+	for _, c := range sig {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
 // BrowserValid reports, in constant time, whether token authorizes id's port
 // now under generation gen. Always false for an empty key or token, or for a
 // token minted under a different generation.
