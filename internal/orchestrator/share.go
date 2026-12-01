@@ -35,6 +35,7 @@ const (
 	// shareStaleAfter is how long an unseen share keeps its slot in the org limit.
 	shareStaleAfter = 2 * time.Minute
 	shareNameTries  = 5
+	shareListLimit  = 50
 )
 
 // Plain words only: nothing that reads as a brand, a bank or a login page.
@@ -192,6 +193,7 @@ func newShareID() (string, error) {
 // registerShareRoutes mounts the API. Sandbox identities are already refused
 // by sandboxPrincipalAllowed, which admits no path under /v1/shares.
 func (s *Server) registerShareRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/shares", s.auth(s.handleShareList))
 	mux.HandleFunc("POST /v1/shares", s.auth(s.handleShareCreate))
 	mux.HandleFunc("POST /v1/shares/{id}/token", s.auth(s.handleShareToken))
 	mux.HandleFunc("DELETE /v1/shares/{id}", s.auth(s.handleShareDelete))
@@ -204,6 +206,33 @@ func (s *Server) shareJSON(sh store.Share) map[string]any {
 		"tunnel_url": shareTunnelURL(), "tunnel_token": s.mintShareToken(sh.ID),
 		"expires_at": sh.ExpiresAt,
 	}
+}
+
+// handleShareList answers the dashboard. It leaves out the tunnel token, which
+// only the CLI that runs the share needs.
+func (s *Server) handleShareList(w http.ResponseWriter, r *http.Request) {
+	st := s.projectStore(w)
+	if st == nil {
+		return
+	}
+	rows, err := st.ListShares(r.Context(), fastOrg(r), shareListLimit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	now := s.now()
+	stale := now.Add(-shareStaleAfter).Unix()
+	out := make([]map[string]any, 0, len(rows))
+	for _, sh := range rows {
+		state := sh.State(now.Unix())
+		out = append(out, map[string]any{
+			"id": sh.ID, "name": sh.Name, "url": shareLinkURL(sh.Name), "state": state,
+			"connected":  state == "open" && sh.LastSeenAt > stale,
+			"created_at": sh.CreatedAt, "expires_at": sh.ExpiresAt, "last_seen_at": sh.LastSeenAt,
+			"closed_at": sh.ClosedAt, "bytes_in": sh.BytesIn, "bytes_out": sh.BytesOut,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"shares": out})
 }
 
 func (s *Server) handleShareCreate(w http.ResponseWriter, r *http.Request) {

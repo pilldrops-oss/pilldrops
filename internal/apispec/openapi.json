@@ -1472,6 +1472,30 @@
       }
     },
     "/v1/shares": {
+      "get": {
+        "summary": "List share links",
+        "description": "The org's 50 newest share links, ended ones included, with whether the CLI behind each is connected now. Carries no tunnel token.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "shares": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ShareSummary"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "summary": "Create a public share link",
         "description": "Give an app on your own machine a public URL. Returns the link and what the CLI needs to open its tunnel: a tunnel URL and a short-lived tunnel token. Needs SHARE_DOMAIN and a share ingress on the control plane, else 501.",
@@ -2961,6 +2985,66 @@
           "expires_at": {
             "type": "integer",
             "description": "Unix seconds."
+          }
+        }
+      },
+      "ShareSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "url",
+          "state",
+          "connected",
+          "created_at",
+          "expires_at",
+          "last_seen_at",
+          "closed_at",
+          "bytes_in",
+          "bytes_out"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The public link."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed",
+              "expired",
+              "blocked"
+            ]
+          },
+          "connected": {
+            "type": "boolean",
+            "description": "Open, and the CLI was seen in the last two minutes."
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "expires_at": {
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "type": "integer",
+            "description": "Unix seconds; 0 when the CLI never connected."
+          },
+          "closed_at": {
+            "type": "integer"
+          },
+          "bytes_in": {
+            "type": "integer"
+          },
+          "bytes_out": {
+            "type": "integer"
           }
         }
       },

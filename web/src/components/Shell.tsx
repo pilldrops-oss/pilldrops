@@ -4,7 +4,7 @@ import ErrorBoundary from './ErrorBoundary'
 import { RowsSkeleton } from './Skeleton'
 import { labelFor } from '../lib/navLabels'
 import { IS_LOCAL_RUNTIME, checkAdminAccess } from '../api'
-import { usePrivateAccess } from '../hooks/usePrivateAccess'
+import { useConnectAccess, useLiveConnections } from '../hooks/useConnectAccess'
 import { clearThread } from '../lib/threadStore'
 
 const MODE = window.__SANDBOXD__?.mode ?? 'user'
@@ -107,7 +107,8 @@ export default function Shell() {
 }
 
 function UserNav() {
-  const privateAccess = usePrivateAccess()
+  const connect = useConnectAccess()
+  const live = useLiveConnections(connect)
   return (
     <>
       <nav className="nav">
@@ -143,12 +144,13 @@ function UserNav() {
             Domains
           </NavLink>
         )}
-        {!IS_LOCAL_RUNTIME && privateAccess && (
+        {!IS_LOCAL_RUNTIME && (connect?.privateAccess || connect?.shareLinks) && (
           <NavLink to="/connectors" className={({ isActive }) => isActive ? 'on' : ''}>
             <svg viewBox="0 0 24 24">
               <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4" />
             </svg>
             Connectors
+            {live > 0 && <span className="pill run nav-live" aria-label={`${live} connected`}><span className="pd" />{live}</span>}
           </NavLink>
         )}
         <NavLink to="/webhooks" className={({ isActive }) => isActive ? 'on' : ''}>
