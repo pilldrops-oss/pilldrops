@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pilldrops-oss/pilldrops/internal/auth/previewtoken"
 	"github.com/pilldrops-oss/pilldrops/internal/auth/sbtoken"
 	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 	rt "github.com/pilldrops-oss/pilldrops/internal/runtime"
@@ -217,6 +218,9 @@ func ForwardWithHeader(w http.ResponseWriter, req *http.Request, target, targetP
 // echoes, logs or reports. The gate that reads them has already run by the time
 // this is called; nothing upstream has any use for them. The single chokepoint:
 // the path form and the <port>-<id> host form both forward through here.
+//
+// A token value without the browser credential's shape is the application's own
+// (Vite's HMR socket, a password-reset link) and is passed through.
 func withoutPreviewCredentials(rawQuery string) string {
 	if rawQuery == "" || !strings.Contains(rawQuery, "tok") {
 		return rawQuery
@@ -227,11 +231,26 @@ func withoutPreviewCredentials(rawQuery string) string {
 		// token: the app gets no query rather than a credential.
 		return ""
 	}
-	if !q.Has("token") && !q.Has("ptok") {
+	changed := q.Has("ptok")
+	q.Del("ptok")
+	if vs, ok := q["token"]; ok {
+		var kept []string
+		for _, v := range vs {
+			if !previewtoken.LooksLikeBrowser(v) {
+				kept = append(kept, v)
+			}
+		}
+		if len(kept) != len(vs) {
+			changed = true
+			q["token"] = kept
+			if len(kept) == 0 {
+				q.Del("token")
+			}
+		}
+	}
+	if !changed {
 		return rawQuery
 	}
-	q.Del("token")
-	q.Del("ptok")
 	return q.Encode()
 }
 
