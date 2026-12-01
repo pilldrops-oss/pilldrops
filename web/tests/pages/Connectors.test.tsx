@@ -5,13 +5,14 @@ import * as api from '../../src/api'
 import Connectors from '../../src/pages/Connectors'
 import { ToastProvider } from '../../src/components/Toast'
 import { ConfirmProvider } from '../../src/components/ConfirmModal'
-import type { Connector } from '../../src/types'
+import type { Connector, ShareLink } from '../../src/types'
 
 vi.mock('../../src/api', () => ({
   listConnectors: vi.fn(), createConnector: vi.fn(), revokeConnector: vi.fn(),
   listConnectorKeys: vi.fn(), createConnectorKey: vi.fn(), revokeConnectorKey: vi.fn(),
   listConnectorConnections: vi.fn(), getCapabilities: vi.fn(),
   listTagGrants: vi.fn(), grantTag: vi.fn(), revokeTagGrant: vi.fn(),
+  listShares: vi.fn(), stopShare: vi.fn(),
 }))
 vi.mock('../../src/hooks/useOrgRole', () => ({ useOrgRole: vi.fn(() => 'owner') }))
 import { useOrgRole } from '../../src/hooks/useOrgRole'
@@ -21,6 +22,13 @@ const conn = (over: Partial<Connector> = {}): Connector => ({
   targets: [{ name: 'db', port: 5432 }, { name: 'api', port: 443, host: 'internal.corp' }],
   subnets: ['10.0.0.0/16'], dns: { suffixes: ['corp.internal'] }, ...over,
 })
+const share = (over: Partial<ShareLink> = {}): ShareLink => {
+  const now = Math.floor(Date.now() / 1000)
+  return {
+    id: 'sh_1', name: 'calm-otter-abc12345', url: 'https://share-calm-otter-abc12345.pilldrops.app', state: 'open', connected: true,
+    created_at: now - 600, expires_at: now + 3600, last_seen_at: now - 5, closed_at: 0, bytes_in: 2048, bytes_out: 4096, ...over,
+  }
+}
 const renderPage = () => render(<ToastProvider><ConfirmProvider><Connectors /></ConfirmProvider></ToastProvider>)
 
 beforeEach(() => {
@@ -34,6 +42,8 @@ beforeEach(() => {
   vi.mocked(api.listTagGrants).mockReset().mockResolvedValue([])
   vi.mocked(api.grantTag).mockReset().mockResolvedValue({ id: 'pg_9', tag: 'backend', connector: 'prod', kind: 'subnet', value: '10.0.5.0/24', created_at: 1, online: true, sandboxes: 2, unsupported: [] })
   vi.mocked(api.revokeTagGrant).mockReset().mockResolvedValue(undefined as never)
+  vi.mocked(api.listShares).mockReset().mockResolvedValue([])
+  vi.mocked(api.stopShare).mockReset().mockResolvedValue(undefined as never)
   vi.mocked(useOrgRole).mockReturnValue('owner')
 })
 
@@ -47,12 +57,16 @@ describe('Connectors', () => {
     vi.mocked(api.listConnectors).mockResolvedValue([conn()])
     renderPage()
     const row = (await screen.findByRole('cell', { name: 'prod' })).closest('tr')!
-    expect(within(row).getByText('online · 1 instance')).toBeInTheDocument()
+    expect(within(row).getByText('Online · 1 instance')).toBeInTheDocument()
     expect(within(row).getByText('db:5432')).toBeInTheDocument()
     expect(within(row).getByText('api:443 (internal.corp)')).toBeInTheDocument()
   })
 
   it('creates a connector and shows the run command', async () => {
+    vi.mocked(api.createConnector).mockImplementation(async () => {
+      vi.mocked(api.listConnectors).mockResolvedValue([conn({ online: false, instances: 0, last_seen_at: 0, targets: [], subnets: [], dns: { suffixes: [] } })])
+      return conn()
+    })
     renderPage()
     await userEvent.type(await screen.findByLabelText('Connector name'), 'prod')
     await userEvent.click(screen.getByRole('button', { name: 'Create' }))
@@ -78,12 +92,49 @@ describe('Connectors', () => {
     expect(screen.queryByRole('button', { name: 'Remove prod' })).not.toBeInTheDocument()
   })
 
-  it('says when the server has no private access, and does not poll', async () => {
-    vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: false } as never)
-    vi.mocked(api.listConnectors).mockClear()
+  it('says when the server offers neither feature, and does not poll', async () => {
+    vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: false, share_links: false } as never)
     renderPage()
-    expect(await screen.findByText(/This server does not offer private access/)).toBeInTheDocument()
+    expect(await screen.findByText(/offers neither share links nor private access/)).toBeInTheDocument()
     expect(api.listConnectors).not.toHaveBeenCalled()
+    expect(api.listShares).not.toHaveBeenCalled()
+  })
+
+  it('shows share links alone when private access is off', async () => {
+    vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: false, share_links: true } as never)
+    vi.mocked(api.listShares).mockResolvedValue([share()])
+    renderPage()
+    expect(await screen.findByText('share-calm-otter-abc12345.pilldrops.app')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Private connectors' })).not.toBeInTheDocument()
+    expect(api.listConnectors).not.toHaveBeenCalled()
+  })
+
+  it('tells a live share link from one whose CLI is gone', async () => {
+    vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: true, share_links: true } as never)
+    vi.mocked(api.listShares).mockResolvedValue([
+      share(),
+      share({ id: 'sh_2', name: 'idle', url: 'https://share-idle.pilldrops.app', connected: false, last_seen_at: 0 }),
+      share({ id: 'sh_3', name: 'old', url: 'https://share-old.pilldrops.app', state: 'closed', connected: false }),
+    ])
+    renderPage()
+    const live = (await screen.findByText('share-calm-otter-abc12345.pilldrops.app')).closest('tr')!
+    expect(within(live).getByText('Live')).toBeInTheDocument()
+    const idle = screen.getByText('share-idle.pilldrops.app').closest('tr')!
+    expect(within(idle).getByText('Not connected')).toBeInTheDocument()
+    expect(within(idle).getByText('never connected')).toBeInTheDocument()
+    const old = screen.getByText('share-old.pilldrops.app').closest('tr')!
+    expect(within(old).getByText('Closed')).toBeInTheDocument()
+    expect(within(old).queryByRole('button', { name: 'Stop old' })).not.toBeInTheDocument()
+    expect(screen.getByText('1 connected')).toBeInTheDocument()
+  })
+
+  it('asks before stopping a share link', async () => {
+    vi.mocked(api.getCapabilities).mockResolvedValue({ private_access: false, share_links: true } as never)
+    vi.mocked(api.listShares).mockResolvedValue([share()])
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop calm-otter-abc12345' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(api.stopShare).toHaveBeenCalledWith('sh_1'))
   })
 
   it('shows a load error', async () => {

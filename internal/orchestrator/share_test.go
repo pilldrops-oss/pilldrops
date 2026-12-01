@@ -114,6 +114,42 @@ func TestShareTokenAndDeleteAreOrgScoped(t *testing.T) {
 	}
 }
 
+func TestShareListShowsTheOrgsLinksAndWhetherTheyAreConnected(t *testing.T) {
+	s := shareServer(t)
+	live := decodeJSON(t, apiReq(t, s, "POST", "u:one", "/v1/shares", `{}`))["id"].(string)
+	idle := decodeJSON(t, apiReq(t, s, "POST", "u:one", "/v1/shares", `{}`))["id"].(string)
+	closed := decodeJSON(t, apiReq(t, s, "POST", "u:one", "/v1/shares", `{}`))["id"].(string)
+	apiReq(t, s, "POST", "u:two", "/v1/shares", `{}`)
+	if err := s.st.Load().TouchShare(t.Context(), live, s.now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	apiReq(t, s, "DELETE", "u:one", "/v1/shares/"+closed, "")
+
+	w := apiReq(t, s, "GET", "u:one", "/v1/shares", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list = %d %s", w.Code, w.Body)
+	}
+	got := map[string]map[string]any{}
+	for _, row := range decodeJSON(t, w)["shares"].([]any) {
+		m := row.(map[string]any)
+		if _, ok := m["tunnel_token"]; ok {
+			t.Fatal("the list carries a tunnel token")
+		}
+		got[m["id"].(string)] = m
+	}
+	if len(got) != 3 {
+		t.Fatalf("listed %d shares, want this org's 3", len(got))
+	}
+	for id, want := range map[string]struct {
+		state     string
+		connected bool
+	}{live: {"open", true}, idle: {"open", false}, closed: {"closed", false}} {
+		if got[id]["state"] != want.state || got[id]["connected"] != want.connected {
+			t.Errorf("%s = %v / %v, want %s / %v", id, got[id]["state"], got[id]["connected"], want.state, want.connected)
+		}
+	}
+}
+
 func TestShareBlockNeedsTheOperator(t *testing.T) {
 	s := shareServer(t)
 	name := decodeJSON(t, apiReq(t, s, "POST", "u:one", "/v1/shares", `{}`))["name"].(string)

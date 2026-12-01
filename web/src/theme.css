@@ -193,6 +193,7 @@ button { font-family: var(--sans); }
 .nav a:hover { background: var(--hover); color: var(--ink); }
 .nav a.on { background: var(--hover); color: var(--ink); font-weight: 600; }
 .nav a.on svg { stroke: var(--ink); opacity: 1; }
+.nav a .nav-live { margin-left: auto; padding: 1px 7px; font-size: 11px; gap: 5px; }
 .nav .cnt { margin-left: auto; font-size: 11.5px; color: var(--dim); font-family: var(--mono); }
 
 .side .sect {
@@ -4665,3 +4666,20 @@ body.dark .tag-err { background: rgba(220, 38, 38, 0.16); }
 .hist-meta.with-actions { align-items: center; }
 .hist-meta-btn { font-size: 12px; padding: 3px 10px; }
 .hist-more { display: flex; justify-content: center; margin-top: 8px; }
+
+/* ── Connectors: share links and private connectors ─────────────────────── */
+.tbl-scroll { overflow-x: auto; }
+.tbl-scroll .tbl { white-space: nowrap; }
+.ph:has(.ph-sub) { flex-wrap: wrap; gap: 10px; }
+.ph .ph-sub { margin-top: 2px; }
+.ph .rgt .chip { white-space: nowrap; }
+.ph form.rgt .inp { width: 180px; }
+.cmd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.cmd-row .chip { user-select: all; }
+.row-act { display: flex; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.tbl tr.ended td { color: var(--dim); }
+.share-link { font-family: var(--mono); font-size: 12.5px; color: var(--ink); text-decoration: none; }
+.share-link:hover { text-decoration: underline; }
+.conn-panel { padding: 16px; border-top: 1px solid var(--line); }
+.conn-panel .ph-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.conn-panel h3 { margin: 0; font-size: 13.5px; font-weight: 600; }

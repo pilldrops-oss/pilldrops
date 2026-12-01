@@ -19,6 +19,7 @@ import type {
   CustomDomain,
   Connector,
   ConnectorKey,
+  ShareLink,
   PrivateConnection,
   PrivateGrant,
   GrantKind,
@@ -423,6 +424,10 @@ export const addDomain = (host: string, sandboxId?: string, port?: number) =>
   request<CustomDomain>('POST', '/v1/domains', { host, sandbox_id: sandboxId || undefined, port })
 export const removeDomain = (host: string) =>
   request<void>('DELETE', `/v1/domains/${encodeURIComponent(host)}`, undefined)
+
+export const listShares = async () =>
+  (await request<{ shares: ShareLink[] }>('GET', '/v1/shares', undefined)).shares
+export const stopShare = (id: string) => request<void>('DELETE', `/v1/shares/${encodeURIComponent(id)}`, undefined)
 
 export const listConnectors = async () =>
   (await request<{ connectors: Connector[] }>('GET', '/v1/connectors', undefined)).connectors

@@ -35,10 +35,15 @@ func (s Share) State(now int64) string {
 
 const shareCols = `id, name, org_id, created_by, created_at, expires_at, last_seen_at, closed_at, blocked_at, bytes_in, bytes_out`
 
-func scanShare(row *sql.Row) (Share, bool, error) {
+func scanShareRow(row rowScanner) (Share, error) {
 	var s Share
 	err := row.Scan(&s.ID, &s.Name, &s.OrgID, &s.CreatedBy, &s.CreatedAt, &s.ExpiresAt,
 		&s.LastSeenAt, &s.ClosedAt, &s.BlockedAt, &s.BytesIn, &s.BytesOut)
+	return s, err
+}
+
+func scanShare(row *sql.Row) (Share, bool, error) {
+	s, err := scanShareRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Share{}, false, nil
 	}
@@ -62,6 +67,24 @@ func (s *Store) ShareByID(ctx context.Context, id string) (Share, bool, error) {
 // ShareByName returns the row behind a public host.
 func (s *Store) ShareByName(ctx context.Context, name string) (Share, bool, error) {
 	return scanShare(s.queryRow(ctx, `SELECT `+shareCols+` FROM shares WHERE name = ?`, name))
+}
+
+// ListShares returns an org's newest shares first, ended ones included.
+func (s *Store) ListShares(ctx context.Context, org string, limit int) ([]Share, error) {
+	rows, err := s.query(ctx, `SELECT `+shareCols+` FROM shares WHERE org_id = ? ORDER BY created_at DESC, id LIMIT ?`, org, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() //nolint:errcheck // read-only cursor
+	var out []Share
+	for rows.Next() {
+		sh, err := scanShareRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sh)
+	}
+	return out, rows.Err()
 }
 
 // CountActiveShares counts an org's shares against its limit. A share unseen

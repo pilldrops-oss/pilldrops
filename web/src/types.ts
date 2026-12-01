@@ -224,6 +224,7 @@ export interface Capabilities {
   /** True only once PORTAL_SANDBOX_DOMAIN gives custom domains a CNAME target. */
   custom_domains: boolean
   private_access?: boolean
+  share_links?: boolean
 }
 
 /** Webhook is one of the org's sandbox-event webhooks; the signing secret is only in the create reply. */
@@ -742,6 +743,8 @@ export interface Volume {
 
 export interface ConnectorTarget { name: string; port: number; host?: string }
 export interface Connector { id: string; name: string; created_at: number; last_seen_at: number; instances: number; online: boolean; targets: ConnectorTarget[]; subnets: string[]; dns: { suffixes: string[] } }
+/** ShareLink is GET /v1/shares: a public link to an app on a developer's machine. connected means its CLI was seen in the last two minutes. */
+export interface ShareLink { id: string; name: string; url: string; state: 'open' | 'closed' | 'expired' | 'blocked'; connected: boolean; created_at: number; expires_at: number; last_seen_at: number; closed_at: number; bytes_in: number; bytes_out: number }
 export interface ConnectorKey { id: string; created_at: number; last_used_at: number }
 export type GrantKind = 'target' | 'subnet' | 'dns'
 /** source is "sandbox" for the sandbox's own grant, "tag:<name>" for one it has through a tag. */
