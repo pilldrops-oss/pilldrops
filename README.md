@@ -52,18 +52,31 @@ with Sandbox.create(template="python-3.11") as sb:
 
 ### 1. Run a PillDrops server
 
-On a Linux server (x86_64, systemd):
+On a Linux server (x86_64 or arm64, systemd):
 
 ```bash
 curl -fsSL https://get.pilldrops.com | sudo sh
 ```
 
-It uses Firecracker microVMs when the machine has KVM and Docker containers when
-it does not, starts the server on port 8080, and prints the dashboard address
-and where the API key is. The first dashboard visit creates the admin account.
-Run the same command again to upgrade. Docker needs a disk that can cap each
-container's storage (XFS with `pquota`); the installer says so if yours cannot.
-Put HTTPS in front before exposing the server to the internet.
+It uses Firecracker microVMs when an x86_64 machine has KVM and Docker
+containers otherwise, starts the server on port 8080, and prints a link that
+creates the admin account, plus where the API key is. On a fresh machine
+without KVM it gives Docker its own XFS disk file, so each sandbox's storage is
+capped on an ordinary disk; a machine whose Docker already holds containers is
+refused instead. Run the same command again to upgrade. Put HTTPS in front
+before exposing the server to the internet.
+
+To install while the server is created, with no SSH, paste this into your cloud
+provider's "user data" (cloud-init) box and pick your own setup code:
+
+```yaml
+#cloud-config
+runcmd:
+  - [sh, -c, "curl -fsSL https://get.pilldrops.com | PILLDROPS_SETUP_CODE=choose-a-code sh"]
+```
+
+Then open `http://<server-ip>:8080/dashboard/login?code=choose-a-code` to create
+the admin account. Until then nobody can claim the server without the code.
 
 To try the API and dashboard on your own machine without isolation (macOS or
 Linux, needs Go):

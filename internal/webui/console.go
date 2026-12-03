@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"crypto/subtle"
 	"html"
 	"net/http"
 	"strconv"
@@ -22,6 +23,11 @@ type AdminStore interface {
 
 // SetAdminStore switches the console from the API-key form to account sign-in.
 func (s *Server) SetAdminStore(a AdminStore) { s.admins = a }
+
+// SetSetupCode makes creating the first administrator require code, so a
+// server reachable before its owner visits cannot be claimed by someone else.
+// Empty keeps the form open to the first visitor.
+func (s *Server) SetSetupCode(code string) { s.setupCode = strings.TrimSpace(code) }
 
 // SetKeyCheck lets the console sign a customer in with an API key. check
 // reports the key's role ("user" or "operator"), or "" if the key is unknown
@@ -45,7 +51,7 @@ func (s *Server) serveConsoleAuth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if s.firstRun(r.Context()) {
-		mustWrite(w, setupHTML(""))
+		mustWrite(w, s.setupForm(r.URL.Query().Get("code"))(""))
 		return
 	}
 	mustWrite(w, signinHTML(""))
@@ -58,6 +64,9 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	_ = r.ParseForm() //nolint:errcheck // malformed body fails validation below
+	code := strings.TrimSpace(r.PostFormValue("code"))
+	setupHTML := s.setupForm(code)
 	if !s.logins.allow(clientIP(r), time.Now()) {
 		s.consoleError(w, http.StatusTooManyRequests, setupHTML, "Too many attempts. Try again shortly.")
 		return
@@ -66,7 +75,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		s.consoleError(w, http.StatusConflict, signinHTML, "This deployment already has an administrator. Sign in instead.")
 		return
 	}
-	_ = r.ParseForm() //nolint:errcheck // malformed body fails validation below
+	if s.setupCode != "" && subtle.ConstantTimeCompare([]byte(code), []byte(s.setupCode)) != 1 {
+		s.consoleError(w, http.StatusForbidden, s.setupForm(""), "That setup code is not right. The installer printed it, and it is in the server's settings file.")
+		return
+	}
 
 	email := adminauth.NormalizeEmail(r.PostFormValue("email"))
 	pw, confirm := r.PostFormValue("password"), r.PostFormValue("confirm")
@@ -276,13 +288,27 @@ func banner(errMsg string) string {
 	return `<p class="err">` + html.EscapeString(errMsg) + `</p>`
 }
 
-// setupHTML is the first-run form.
-func setupHTML(errMsg string) []byte {
+// setupForm returns the first-run form, asking for the setup code when one is
+// configured and pre-filling code (from the installer's link) when given.
+func (s *Server) setupForm(code string) func(errMsg string) []byte {
+	return func(errMsg string) []byte {
+		field := ""
+		if s.setupCode != "" {
+			field = `<label for="code">Setup code</label>` +
+				`<input id="code" name="code" autocomplete="off" required value="` + html.EscapeString(code) + `">`
+		}
+		return setupHTML(errMsg, field)
+	}
+}
+
+// setupHTML is the first-run form; codeField is the setup-code input or "".
+func setupHTML(errMsg, codeField string) []byte {
 	return consoleShell("PillDrops — set up", `<form method="post" action="/dashboard/setup">`+
 		`<h1>Create the admin account</h1>`+
 		`<p class="sub">Nobody has set up this server yet. The account you create now is `+
 		`its administrator, stored in the server's own database.</p>`+
 		banner(errMsg)+
+		codeField+
 		`<label for="email">Email</label>`+
 		`<input id="email" type="email" name="email" autofocus autocomplete="username" required>`+
 		`<label for="password">Password</label>`+

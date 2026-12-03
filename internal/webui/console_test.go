@@ -123,6 +123,49 @@ func TestSetupCreatesTheSuperAdminAndSignsIn(t *testing.T) {
 	}
 }
 
+func TestSetupCodeGuardsTheFirstAdmin(t *testing.T) {
+	f := newFakeAdmins()
+	s, mux := consoleServer(t, f)
+	s.SetSetupCode("Abc-123")
+	form := func(code string) url.Values {
+		v := url.Values{"email": {"a@example.com"}, "password": {"a-long-enough-password"}, "confirm": {"a-long-enough-password"}}
+		if code != "" {
+			v.Set("code", code)
+		}
+		return v
+	}
+
+	for _, code := range []string{"", "wrong", "abc-123"} {
+		if rr := post(mux, "/dashboard/setup", form(code)); rr.Code != http.StatusForbidden {
+			t.Errorf("setup with code %q = %d, want 403", code, rr.Code)
+		}
+	}
+	if len(f.rows) != 0 {
+		t.Fatalf("an administrator was created without the setup code: %v", f.rows)
+	}
+	if rr := post(mux, "/dashboard/setup", form("Abc-123")); rr.Code != http.StatusFound {
+		t.Fatalf("setup with the right code = %d, want 302 (body %q)", rr.Code, rr.Body.String())
+	}
+	if _, ok := f.rows["a@example.com"]; !ok {
+		t.Fatal("the right code did not create the administrator")
+	}
+}
+
+func TestSetupLinkPrefillsTheCode(t *testing.T) {
+	s, mux := consoleServer(t, newFakeAdmins())
+	s.SetSetupCode("Abc-123")
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/dashboard/login?code=Abc-123", nil))
+	if body := rr.Body.String(); !strings.Contains(body, `name="code"`) || !strings.Contains(body, `value="Abc-123"`) {
+		t.Fatalf("setup form does not ask for or pre-fill the code: %s", body)
+	}
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, `/dashboard/login?code="><script>`, nil))
+	if body := rr.Body.String(); strings.Contains(body, `value=""><script>`) || !strings.Contains(body, `value="&#34;&gt;&lt;script&gt;"`) {
+		t.Fatal("the code from the link is not escaped")
+	}
+}
+
 func TestSetupIsClosedOnceClaimed(t *testing.T) {
 	f := newFakeAdmins()
 	_, mux := consoleServer(t, f)
