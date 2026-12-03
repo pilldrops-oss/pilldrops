@@ -215,6 +215,7 @@ func run() error {
 	// The dashboard signs in with an account: the first visitor creates the
 	// administrator, stored in this node's own database.
 	ui.SetAdminStore(store.AccountsOf(st))
+	ui.SetSetupCode(nodeboot.Env("PILLDROPS_SETUP_CODE", ""))
 
 	mux := http.NewServeMux()
 	api := nodeboot.NewNodeAPI(bootCtx, d, st, dataDir, sandboxDomain, orchURL, nodeboot.Env("ORCHESTRATOR_API_KEY", ""))

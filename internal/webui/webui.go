@@ -98,6 +98,8 @@ type Server struct {
 	extra   map[string][]byte // public pages by slug
 	// admins is nil when there is no shared store; the console then uses the API-key form.
 	admins AdminStore
+	// setupCode, when set, must be entered to create the first administrator.
+	setupCode string
 	// keyCheck lets the account console also sign a customer in with an API key; nil refuses keys.
 	keyCheck func(ctx context.Context, key string) (string, error)
 	// pagesDir overrides embedded pages at request time. See PagesDirEnv.

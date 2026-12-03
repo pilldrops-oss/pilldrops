@@ -331,6 +331,7 @@ func (s *Server) SetStore(st *store.Store) {
 	}
 	if s.ui != nil && st != nil {
 		s.ui.SetAdminStore(store.AccountsOf(st))
+		s.ui.SetSetupCode(os.Getenv("PILLDROPS_SETUP_CODE"))
 		s.ui.SetKeyCheck(func(ctx context.Context, key string) (string, error) {
 			k, err := st.ValidateKey(ctx, key)
 			if errors.Is(err, store.ErrInvalidKey) {
