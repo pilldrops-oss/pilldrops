@@ -88,11 +88,13 @@ func guestEnv(spec CreateSpec, id string) []string {
 
 // Daemon is the lifecycle owner.
 type Daemon struct {
-	cfg     Config
-	clock   Clock
-	mu      sync.RWMutex
-	boxes   map[string]*Sandbox
-	pending map[string]int // per-org in-flight create reservations
+	// archives tracks pause uploads still running after their pause returned.
+	archives sync.WaitGroup
+	cfg      Config
+	clock    Clock
+	mu       sync.RWMutex
+	boxes    map[string]*Sandbox
+	pending  map[string]int // per-org in-flight create reservations
 	// rehoming holds one channel per sandbox a rehome or a destroy's teardown is running for, closed
 	// when it ends; guarded by mu.
 	rehoming map[string]chan struct{}

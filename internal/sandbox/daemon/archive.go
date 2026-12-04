@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	rt "github.com/pilldrops-oss/pilldrops/internal/runtime"
@@ -228,6 +229,51 @@ func (d *Daemon) archivePause(ctx context.Context, id, capDir string) (string, b
 	}
 	d.log().Info("archived snapshot", "sandbox_id", id, "pause_archive", pid)
 	return pid, true
+}
+
+// pauseArchiveTimeout bounds one pause's upload: minutes for a large sandbox,
+// more the first time a template's root image goes up.
+const pauseArchiveTimeout = 30 * time.Minute
+
+// archiveInBackground uploads a pause's capture after the pause has answered,
+// since the upload can outlast any request; until it lands the pause is only
+// not rehomable yet. The capture moves to its own directory so a second pause
+// cannot overwrite it mid-upload, and it is recorded only while the sandbox is
+// still in pause seq: one that resumed or paused again since does not take it.
+func (d *Daemon) archiveInBackground(id, capDir string, seq uint64) {
+	own := capDir + "." + strconv.FormatUint(seq, 10)
+	_ = os.RemoveAll(own)
+	if err := os.Rename(capDir, own); err != nil {
+		d.log().Warn("pause: capture could not be set aside, so this pause is not archived", "sandbox_id", id, "error", err)
+		_ = os.RemoveAll(capDir)
+		return
+	}
+	d.archives.Add(1)
+	go func() {
+		defer d.archives.Done()
+		defer func() { _ = os.RemoveAll(own) }()
+		ctx, cancel := context.WithTimeout(context.Background(), pauseArchiveTimeout)
+		defer cancel()
+		pid, ok := d.archivePause(ctx, id, own)
+		if !ok {
+			return
+		}
+		sb, release, err := d.acquireOp(id)
+		if err != nil {
+			d.discardArchive(id) // destroyed during the upload
+			return
+		}
+		defer release()
+		d.mu.Lock()
+		if sb.State != StatePaused || sb.pauseSeq != seq {
+			d.mu.Unlock()
+			return
+		}
+		sb.pauseArchive = pid
+		rec := d.recordOf(sb)
+		d.mu.Unlock()
+		d.persistRec(ctx, rec)
+	}()
 }
 
 // discardArchive deletes an archive whose sandbox has moved on. Tidying, not
