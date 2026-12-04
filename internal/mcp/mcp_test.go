@@ -234,7 +234,8 @@ func TestAPIErrorsCarryAnActionableHint(t *testing.T) {
 		{401, `{"error":"unauthorized"}`, "Authorization: Bearer"},
 		{404, `{"error":"not found"}`, "list_sandboxes"},
 		{402, `{"error":"quota"}`, "get_usage"},
-		{403, `{"error":"forbidden"}`, "get_usage"},
+		{403, `{"error":"sandbox limit reached"}`, "get_usage"},
+		{403, `{"error":"permission denied: write workspace/x: mkdir: Permission denied"}`, "refused"},
 		{503, `{"error":"upstream"}`, "retry once"},
 	} {
 		be := &recordingBackend{status: tc.status, body: tc.body}
