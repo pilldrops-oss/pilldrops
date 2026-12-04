@@ -277,7 +277,7 @@ func (i *dockerInstance) userArgs() []string {
 // FS runs as the same identity as exec, or uploads land root-owned where the
 // tenant shell cannot overwrite them.
 func (i *dockerInstance) FS() rt.FileSystem {
-	return &dockerFS{cid: i.cid, eng: i.eng, user: i.runUser}
+	return &dockerFS{cid: i.cid, eng: i.eng, user: i.runUser, service: i.service}
 }
 
 // isKeepalive defines ka, true for the pid that is the container's keepalive:

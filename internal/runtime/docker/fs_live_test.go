@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 // liveFS starts a throwaway container and returns a driver over it, or skips.
@@ -121,5 +122,37 @@ func TestLiveFSAwkwardFilenames(t *testing.T) {
 		if string(got) != name {
 			t.Errorf("round-trip %q gave %q", name, got)
 		}
+	}
+}
+
+// A service runs as its own user from its image's working directory and has no
+// /workspace. A relative upload
+// must land there; it used to go to /workspace and fail with mkdir denied.
+func TestLiveServiceWritesRelativeToItsWorkdir(t *testing.T) {
+	out, err := exec.Command("docker", "run", "-d", "--rm", "-w", "/home/app", "alpine:3",
+		"sh", "-c", "chown 1300:1300 /home/app && touch /tmp/ready && sleep 120").Output()
+	if err != nil {
+		t.Skipf("cannot start a container: %v", err)
+	}
+	cid := strings.TrimSpace(string(out))
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", cid).Run() })
+	for i := 0; exec.Command("docker", "exec", cid, "test", "-e", "/tmp/ready").Run() != nil; i++ {
+		if i == 50 {
+			t.Fatal("container never became ready")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	d := &dockerFS{cid: cid, eng: newEngine(), user: "1300:1300", service: true}
+	ctx := t.Context()
+	if err := d.Write(ctx, "workspace/app.txt", []byte("ok")); err != nil {
+		t.Fatalf("relative write on a service: %v", err)
+	}
+	got, err := exec.Command("docker", "exec", cid, "cat", "/home/app/workspace/app.txt").Output()
+	if err != nil || string(got) != "ok" {
+		t.Fatalf("upload landed elsewhere: cat = %q, %v", got, err)
+	}
+	if got, err := d.Read(ctx, "workspace/app.txt"); err != nil || string(got) != "ok" {
+		t.Errorf("relative read = %q, %v", got, err)
 	}
 }
