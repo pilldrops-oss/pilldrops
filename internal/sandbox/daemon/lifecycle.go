@@ -152,6 +152,8 @@ func (d *Daemon) PauseTimed(ctx context.Context, id string) (took time.Duration,
 	sb.State = StatePaused
 	sb.Snapshot = snap
 	sb.pauseArchive = "" // this pause supersedes any archived one until it is archived itself
+	sb.pauseSeq++
+	seq := sb.pauseSeq
 	sb.inst = nil
 	// The namespace went with the instance, and the address it held is free for
 	// another sandbox. Keep the tags — resume rejoins — but stop reporting an
@@ -165,14 +167,7 @@ func (d *Daemon) PauseTimed(ctx context.Context, id string) (took time.Duration,
 	d.persistRec(recordCtx, rec)
 	if d.portableArchive() {
 		if capDir != "" {
-			if pid, ok := d.archivePause(ctx, id, capDir); ok {
-				d.mu.Lock()
-				sb.pauseArchive = pid
-				rec := d.recordOf(sb)
-				d.mu.Unlock()
-				d.persistRec(ctx, rec)
-			}
-			_ = os.RemoveAll(capDir)
+			d.archiveInBackground(id, capDir, seq)
 		}
 	} else {
 		d.archiveSnapshot(ctx, id, snap.Path)

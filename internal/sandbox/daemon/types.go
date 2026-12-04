@@ -117,6 +117,9 @@ type Sandbox struct {
 	// pauseArchive is the id of the archived pause this paused sandbox's
 	// snapshot is, "" when none is (recordOf drops it outside paused).
 	pauseArchive string
+	// pauseSeq counts pauses, so a background upload can tell whether the
+	// pause it archived is still the sandbox's state.
+	pauseSeq     uint64
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
 	LastActiveAt time.Time
