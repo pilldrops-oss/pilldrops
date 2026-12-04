@@ -31,6 +31,29 @@ func TestDockerFSAbs(t *testing.T) {
 	}
 }
 
+// A service has no /workspace and its execs start in the image's working
+// directory, so relative paths stay relative to land where the tenant's shell is.
+func TestDockerFSAbsOnAService(t *testing.T) {
+	d := &dockerFS{cid: "c", service: true}
+	cases := []struct{ in, want string }{
+		{"workspace/app.apk", "workspace/app.apk"},
+		{"./x", "x"},
+		{"../../etc/passwd", "etc/passwd"},
+		{"", "."},
+		{"/tmp/x", "/tmp/x"},
+	}
+	for _, c := range cases {
+		if got := d.abs(c.in); got != c.want {
+			t.Errorf("abs(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	for _, p := range []string{".", "", "./"} {
+		if err := d.Remove(context.Background(), p); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("remove %q on a service = %v, want fs.ErrInvalid before anything runs", p, err)
+		}
+	}
+}
+
 // Listing a file and removing the home answer as on firecracker: 400 and 400,
 // where a list of a file was a 404 and a remove of the home emptied it and
 // then answered 403.

@@ -22,7 +22,7 @@ import (
 // Paths are passed as argv or as "$1" to a script, never interpolated into
 // shell text; Go's %q is not shell quoting. Absolute paths pass through
 // (exec already reaches any container path), relative ones resolve under
-// containerWorkdir, matching the envd contract.
+// root(), where the tenant's own exec starts, matching the envd contract.
 type dockerFS struct {
 	cid string
 	// eng is the Engine API client, or nil to use the CLI.
@@ -30,6 +30,18 @@ type dockerFS struct {
 	// user is the sandbox run user, "" for root. The file API is a tenant
 	// surface, so it runs as the same uid their shell does.
 	user string
+	// service is an image-backed service, which has no /workspace.
+	service bool
+}
+
+// root is the sandbox home: /workspace, or "." on a service, whose execs start
+// in its image's own working directory. Pinning a service to /workspace sent
+// every relative upload where a non-root run user cannot write (403 mkdir).
+func (d *dockerFS) root() string {
+	if d.service {
+		return "."
+	}
+	return containerWorkdir
 }
 
 // execArgs prefixes a `docker exec` argv with the run user.
@@ -45,7 +57,7 @@ func (d *dockerFS) abs(p string) string {
 	if path.IsAbs(p) {
 		return path.Clean(p)
 	}
-	return path.Join(containerWorkdir, path.Clean("/"+p))
+	return path.Join(d.root(), path.Clean("/"+p))
 }
 
 // fsOpTimeout caps one filesystem operation; a sooner caller deadline wins.
@@ -248,7 +260,7 @@ func (d *dockerFS) Move(ctx context.Context, src, dst string) error {
 
 func (d *dockerFS) Remove(ctx context.Context, p string) error {
 	// rm -rf of the home empties it before failing on the directory itself.
-	if d.abs(p) == containerWorkdir {
+	if d.abs(p) == d.root() {
 		return fmt.Errorf("%w: remove %s: %s", fs.ErrInvalid, p, refuseRemoveHome)
 	}
 	_, se, code, err := d.exec(ctx, "rm", "-rf", "--", d.abs(p))
