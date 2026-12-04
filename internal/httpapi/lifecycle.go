@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/pilldrops-oss/pilldrops/internal/entitlements"
 	rt "github.com/pilldrops-oss/pilldrops/internal/runtime"
 	"github.com/pilldrops-oss/pilldrops/internal/sandbox/daemon"
 )
@@ -116,27 +117,10 @@ func (s *Server) handleTimeout(w http.ResponseWriter, r *http.Request) {
 	seconds := *body.Seconds
 	org := orgID(r)
 	plan := s.orgPlan(r.Context(), org)
-	ttl := time.Duration(seconds) * time.Second
-	if seconds < 0 {
-		if !plan.Persistent {
-			writeErr(w, http.StatusForbidden, fmt.Sprintf(
-				"plan '%s' includes no persistent workstations — upgrade to keep a sandbox with no expiry",
-				plan.ID))
-			return
-		}
-		// This sandbox is excluded from the tally; re-asserting persistence on
-		// it is not a request for one more.
-		if n := persistentCount(othersThan(s.d.List(org), id)); plan.MaxWorkstations > 0 && n >= plan.MaxWorkstations {
-			writeErr(w, http.StatusTooManyRequests, fmt.Sprintf(
-				"plan '%s' includes %d persistent workstation(s) — delete one or upgrade",
-				plan.ID, plan.MaxWorkstations))
-			return
-		}
-		ttl = -1
-	}
-	planTTL := time.Duration(plan.SessionTTLHrs) * time.Hour
-	if ttl > 0 && planTTL > 0 && ttl > planTTL {
-		ttl = planTTL
+	ttl, status, msg := grantTimeout(plan, seconds, othersThan(s.d.List(org), id))
+	if status != 0 {
+		writeErr(w, status, msg)
+		return
 	}
 	if err := s.d.SetTimeout(r.Context(), id, ttl); err != nil {
 		writeErr(w, statusForErr(err), err.Error())
@@ -151,6 +135,29 @@ func (s *Server) handleTimeout(w http.ResponseWriter, r *http.Request) {
 }
 
 // othersThan drops one sandbox from a list.
+// grantTimeout applies the plan to a requested lifetime in seconds. A negative
+// one asks for no expiry, which needs a persistent plan with a workstation to
+// spare among others (the org's other sandboxes); a positive one is clamped to
+// the plan's session length. A non-zero status means the request is refused.
+func grantTimeout(plan entitlements.Plan, seconds int, others []daemon.SandboxInfo) (time.Duration, int, string) {
+	if seconds < 0 {
+		if !plan.Persistent {
+			return 0, http.StatusForbidden, fmt.Sprintf(
+				"plan '%s' includes no persistent workstations — upgrade to keep a sandbox with no expiry", plan.ID)
+		}
+		if plan.MaxWorkstations > 0 && persistentCount(others) >= plan.MaxWorkstations {
+			return 0, http.StatusTooManyRequests, fmt.Sprintf(
+				"plan '%s' includes %d persistent workstation(s) — delete one or upgrade", plan.ID, plan.MaxWorkstations)
+		}
+		return -1, 0, ""
+	}
+	ttl := time.Duration(seconds) * time.Second
+	if planTTL := time.Duration(plan.SessionTTLHrs) * time.Hour; ttl > 0 && planTTL > 0 && ttl > planTTL {
+		ttl = planTTL
+	}
+	return ttl, 0, ""
+}
+
 func othersThan(boxes []daemon.SandboxInfo, id string) []daemon.SandboxInfo {
 	out := make([]daemon.SandboxInfo, 0, len(boxes))
 	for _, sb := range boxes {

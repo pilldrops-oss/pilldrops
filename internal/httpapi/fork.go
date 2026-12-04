@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	rt "github.com/pilldrops-oss/pilldrops/internal/runtime"
 	"github.com/pilldrops-oss/pilldrops/internal/sandbox"
@@ -61,6 +60,11 @@ func (s *Server) handleFork(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	plan := s.orgPlan(r.Context(), org)
+	ttl, status, msg := grantTimeout(plan, body.Timeout, s.d.List(org))
+	if status != 0 {
+		writeErr(w, status, msg)
+		return
+	}
 	capRelease, ok := s.d.ReserveConcurrency(org, plan.MaxConcurrent)
 	if !ok {
 		w.Header().Set("Retry-After", "5")
@@ -77,7 +81,7 @@ func (s *Server) handleFork(w http.ResponseWriter, r *http.Request) {
 
 	res, err := s.d.Fork(r.Context(), id, daemon.ForkSpec{
 		Name:    name,
-		Timeout: time.Duration(body.Timeout) * time.Second,
+		Timeout: ttl,
 		// The child belongs to whoever forked it, not to the parent's creator.
 		CreatedBy:  keyIDOf(r),
 		Visibility: visibility,
