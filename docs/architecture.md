@@ -96,7 +96,6 @@ internal/
 templates/         sandbox image recipes
 web/               dashboard source
 agent/             a small Python coding agent that drives sandboxes (example)
-action/            GitHub Action: run a command in a sandbox from a workflow
 examples/          API and SDK examples
 tests/             contract tests against a live deployment, CLI and e2e tests
 install/, packaging/  node installer and systemd units
