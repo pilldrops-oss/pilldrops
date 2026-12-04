@@ -31,3 +31,15 @@ func TestForkUnknownSandboxIs404AndBadNameIs400(t *testing.T) {
 		t.Fatalf("fork with a 65-rune name = %d, want 400", code)
 	}
 }
+
+// A fork asking for no expiry must pass the same plan check as create and
+// set-timeout, or forking is a way round a plan without workstations.
+func TestForkPersistentRequiresPersistentPlan(t *testing.T) {
+	srv, _, key := newBilledTestServer(t)
+	id := createSandbox(t, srv.URL, key)
+
+	code, out := do(t, "POST", srv.URL+"/v1/sandboxes/"+id+"/fork", key, `{"timeout":-1}`)
+	if code != 403 {
+		t.Fatalf("persistent fork on free = %d %v, want 403", code, out)
+	}
+}
