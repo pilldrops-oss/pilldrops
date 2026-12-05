@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 )
 
@@ -27,20 +29,21 @@ const forwardDialTimeout = 10 * time.Second
 func (s *Server) registerForwardRoutes(raw func(string, http.Handler)) {
 	raw("GET /v1/sandboxes/{id}/tcp/{port}", s.throttleByIP(http.HandlerFunc(s.handleForwardTCP)))
 	raw("GET /v1/sandboxes/{id}/udp/{port}", s.throttleByIP(http.HandlerFunc(s.handleForwardUDP)))
+	raw("GET /tcp/{id}/{port}", s.throttleByIP(http.HandlerFunc(s.handleTCPTunnel)))
 }
 
 // forwardTarget runs the shared front half of both tunnels: the token gate, the
 // wake, and resolving the guest address. It writes the refusal and returns ""
 // when the caller must stop. Every refusal is the same 404 an unknown sandbox
 // gets, so the route cannot be used to enumerate ids or ports.
-func (s *Server) forwardTarget(w http.ResponseWriter, r *http.Request) (target string, port int, ok bool) {
+func (s *Server) forwardTarget(w http.ResponseWriter, r *http.Request, token string) (target string, port int, ok bool) {
 	id := r.PathValue("id")
 	port, err := strconv.Atoi(r.PathValue("port"))
 	if err != nil || port < 1 || port > 65535 {
 		writeErr(w, http.StatusNotFound, "sandbox not found")
 		return "", 0, false
 	}
-	verdict, org := s.checkPreviewAuth(id, port, r.URL.Query().Get("ptok"))
+	verdict, org := s.checkPreviewAuth(id, port, token)
 	if verdict != previewAuthOK || org == "" {
 		writeErr(w, http.StatusNotFound, "sandbox not found")
 		return "", 0, false
@@ -59,7 +62,7 @@ func (s *Server) forwardTarget(w http.ResponseWriter, r *http.Request) (target s
 }
 
 func (s *Server) handleForwardTCP(w http.ResponseWriter, r *http.Request) {
-	target, port, ok := s.forwardTarget(w, r)
+	target, port, ok := s.forwardTarget(w, r, r.URL.Query().Get("ptok"))
 	if !ok {
 		return
 	}
@@ -107,4 +110,33 @@ func hijackRaw(w http.ResponseWriter) (net.Conn, error) {
 		return httpx.Prefixed(conn, rw.Reader), nil
 	}
 	return conn, nil
+}
+
+// tunnelUpgrader refuses a browser page: only the CLI opens tunnels, and it sends no Origin.
+var tunnelUpgrader = websocket.Upgrader{
+	ReadBufferSize: 32 << 10, WriteBufferSize: 32 << 10,
+	CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
+}
+
+// handleTCPTunnel is a standalone node's own end of `pilldrops ssh`: one TCP
+// stream to a guest port inside a WebSocket, under the same port token as a
+// forward, minted for the owner by GET /v1/sandboxes/{id}/preview-token. On a
+// fleet the control plane serves this path and reaches the node through
+// /v1/sandboxes/{id}/tcp/{port} instead.
+func (s *Server) handleTCPTunnel(w http.ResponseWriter, r *http.Request) {
+	target, port, ok := s.forwardTarget(w, r, r.URL.Query().Get("token"))
+	if !ok {
+		return
+	}
+	guest, err := (&net.Dialer{Timeout: forwardDialTimeout}).DialContext(r.Context(), "tcp", target)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "guest port "+strconv.Itoa(port)+" refused the connection")
+		return
+	}
+	ws, err := tunnelUpgrader.Upgrade(w, r, nil)
+	if err != nil {
+		_ = guest.Close() //nolint:errcheck // best-effort; Upgrade has answered
+		return
+	}
+	httpx.Splice(httpx.NewWSConn(ws), guest)
 }

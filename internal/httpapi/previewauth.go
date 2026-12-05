@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/pilldrops-oss/pilldrops/internal/auth/previewtoken"
@@ -134,4 +135,26 @@ func (s *Server) throttlePreview(next http.Handler) http.Handler {
 		}
 		limited.ServeHTTP(w, r)
 	})
+}
+
+// handlePreviewToken mints the port token for the sandbox's owner: what a
+// standalone node's terminal link and SSH tunnel carry. On a fleet the
+// control plane answers this path with its own token.
+func (s *Server) handlePreviewToken(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	port, err := strconv.Atoi(r.URL.Query().Get("port"))
+	if err != nil || port < 1 || port > 65535 {
+		writeErr(w, http.StatusBadRequest, `"port" must be 1-65535`)
+		return
+	}
+	if !s.owns(r, id) {
+		writeErr(w, http.StatusNotFound, "sandbox not found")
+		return
+	}
+	tok := s.previewToken(id, port, orgID(r))
+	if tok == "" {
+		writeErr(w, http.StatusServiceUnavailable, "this node has no preview secret, so it cannot mint a port token")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": tok, "port": port})
 }

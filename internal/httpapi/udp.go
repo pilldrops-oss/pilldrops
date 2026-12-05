@@ -26,7 +26,7 @@ const udpIdleTimeout = 60 * time.Second
 const udpSweepEvery = 15 * time.Second
 
 func (s *Server) handleForwardUDP(w http.ResponseWriter, r *http.Request) {
-	target, port, ok := s.forwardTarget(w, r)
+	target, port, ok := s.forwardTarget(w, r, r.URL.Query().Get("ptok"))
 	if !ok {
 		return
 	}

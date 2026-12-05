@@ -18,6 +18,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 	"github.com/pilldrops-oss/pilldrops/internal/sandbox"
 	"github.com/pilldrops-oss/pilldrops/internal/store"
 )
@@ -579,5 +580,5 @@ func (s *Server) handleConnectorConn(w http.ResponseWriter, r *http.Request) {
 		ch <- nil
 		return
 	}
-	ch <- &wsConn{ws: ws}
+	ch <- httpx.NewWSConn(ws)
 }

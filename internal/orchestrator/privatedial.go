@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/time/rate"
 
+	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 	"github.com/pilldrops-oss/pilldrops/internal/sandbox"
 	"github.com/pilldrops-oss/pilldrops/internal/store"
 )
@@ -380,7 +381,7 @@ func (s *Server) handlePrivateDial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in, out atomic.Int64
-	splicePrivate(byteCounter{Conn: &wsConn{ws: ws}, read: &in, written: &out}, up)
+	splicePrivate(byteCounter{Conn: httpx.NewWSConn(ws), read: &in, written: &out}, up)
 	row.BytesIn, row.BytesOut = in.Load(), out.Load()
 	logRow("ok")
 }

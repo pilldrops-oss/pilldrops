@@ -23,6 +23,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/pilldrops-oss/pilldrops/internal/config"
+	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 	"github.com/pilldrops-oss/pilldrops/internal/store"
 )
 
@@ -427,7 +428,7 @@ func (s *Server) handleShareConn(w http.ResponseWriter, r *http.Request, id stri
 		ch <- nil // Upgrade has answered; free the waiter
 		return
 	}
-	ch <- &wsConn{ws: ws}
+	ch <- httpx.NewWSConn(ws)
 }
 
 // serveShareApex routes the bare share domain.

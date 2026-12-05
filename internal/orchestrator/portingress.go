@@ -260,7 +260,7 @@ func (fi *forwardIngress) serve(fl *forwardListener, client net.Conn) {
 		return
 	}
 
-	node, err := fi.s.dialNodeTunnel(context.Background(), row.SandboxID, row.GuestPort, "tcp")
+	node, err := fi.s.dialNodeTunnel(context.Background(), row.SandboxID, row.GuestPort, "tcp", false)
 	if err != nil {
 		fi.s.log().Warn("port forward could not reach the sandbox; closing the connection",
 			"component", "forward", "sandbox", row.SandboxID, "guest_port", row.GuestPort,
@@ -275,8 +275,9 @@ func (fi *forwardIngress) serve(fl *forwardListener, client net.Conn) {
 // /tcp/ (or /udp/) route. It cannot use s.client: an http.Client never hands
 // back the socket, and this needs the socket. So the dial, the pinned TLS
 // handshake and the request are written by hand, and the response is parsed
-// with http.ReadResponse so the 101 is still a real HTTP answer.
-func (s *Server) dialNodeTunnel(ctx context.Context, id string, port int, proto string) (net.Conn, error) {
+// with http.ReadResponse so the 101 is still a real HTTP answer. authenticated
+// means the caller proved it may enter this sandbox, so a private one is allowed.
+func (s *Server) dialNodeTunnel(ctx context.Context, id string, port int, proto string, authenticated bool) (net.Conn, error) {
 	node, ok := s.reg.NodeFor(id)
 	if !ok {
 		return nil, fmt.Errorf("sandbox %s is not placed on any node", id)
@@ -307,7 +308,7 @@ func (s *Server) dialNodeTunnel(ctx context.Context, id string, port int, proto 
 	// the only principal a raw connection speaks for: nobody. Without it an
 	// anonymous client was spliced into a private sandbox the preview path
 	// refuses, and the two paths shared the predicate in name only.
-	if st := s.st.Load(); st != nil {
+	if st := s.st.Load(); st != nil && !authenticated {
 		row, found, err := st.GetActiveSandboxRow(ctx, id)
 		if err != nil || !found {
 			return nil, fmt.Errorf("sandbox %s: no row to judge who may reach it, so the forward is refused", id)

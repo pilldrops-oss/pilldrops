@@ -82,6 +82,7 @@ func main() {
 
 	// Shares the hash store so a credential pushed after boot also unlocks /ws.
 	startTerminalServer(hashes, credErr == nil)
+	startSSHServer()
 
 	// Docker delivers the create env as envd's own process env, so a desktop
 	// asked for at create starts here. Firecracker pushes it after boot, and

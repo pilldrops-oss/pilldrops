@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 )
 
 func TestPrivateConnSetCloseFor(t *testing.T) {
@@ -56,7 +58,7 @@ func (ts *connectorTestServer) nodeDial(t *testing.T, key, sb, target string, po
 		}
 		t.Fatalf("node dial: %v %s", err, status)
 	}
-	c := &wsConn{ws: ws}
+	c := httpx.NewWSConn(ws)
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }

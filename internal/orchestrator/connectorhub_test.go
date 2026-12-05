@@ -16,6 +16,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 	"github.com/pilldrops-oss/pilldrops/internal/sandbox"
 )
 
@@ -85,7 +86,7 @@ func dialInstanceWith(t *testing.T, ts *connectorTestServer, name, instance, cap
 				if err != nil {
 					return
 				}
-				c := &wsConn{ws: ws}
+				c := httpx.NewWSConn(ws)
 				_, _ = io.Copy(c, c)
 				_ = c.Close()
 			}()

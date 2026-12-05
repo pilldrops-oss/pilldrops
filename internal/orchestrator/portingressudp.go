@@ -143,7 +143,7 @@ func (fi *forwardIngress) udpStream(u *udpForward) (net.Conn, error) {
 	// Dialled outside the lock: it can take seconds when the sandbox has to wake.
 	ctx, cancel := context.WithTimeout(context.Background(), forwardWakeTimeout)
 	defer cancel()
-	s, err := fi.s.dialNodeTunnel(ctx, u.row.SandboxID, u.row.GuestPort, "udp")
+	s, err := fi.s.dialNodeTunnel(ctx, u.row.SandboxID, u.row.GuestPort, "udp", false)
 	if err != nil {
 		return nil, err
 	}

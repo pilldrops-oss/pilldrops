@@ -459,6 +459,7 @@ func (s *Server) Routes() http.Handler {
 	}
 	// Public, like the node's preview; websocket-capable.
 	mux.HandleFunc("/preview/{id}/{rest...}", s.handlePreview)
+	mux.HandleFunc("GET /tcp/{id}/{port}", s.handleTCPTunnel)
 	// hostIngress is outermost so a wildcard-host preview is rewritten into
 	// the path form before the mux sees it. observability.Middleware resolves
 	// the correlation id everything below reads. The span is named by mux

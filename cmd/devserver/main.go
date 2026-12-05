@@ -3220,6 +3220,8 @@ func main() {
 			pathRP := pathPreviewRedirect(previewRP)
 			r.Handle("/preview/{id}/{port}/*", pathRP)
 			r.Handle("/preview/{id}/{port}", pathRP)
+			// A raw TCP stream (ssh) inside a WebSocket; the port token is checked there.
+			r.Handle("/tcp/{id}/{port}", previewRP)
 		}
 	} else {
 		// Local mode: the app is on the sandbox's assigned localhost port, and
