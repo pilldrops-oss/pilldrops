@@ -222,6 +222,18 @@ func AppPort(s Spec, tmpl TemplateDefaults) int {
 	return tmpl.Port
 }
 
+// ClampSize bounds a resize to the floors and the plan's ceilings, as create
+// does. A zero asks for no change and stays zero.
+func ClampSize(vcpu, memMB, storageMB int, plan Limits) (int, int, int) {
+	keep := func(v, lo, hi int) int {
+		if v == 0 {
+			return 0
+		}
+		return clamp(v, lo, hi)
+	}
+	return keep(vcpu, minVCPU, plan.MaxVCPU), keep(memMB, minMemMB, plan.MaxMemMB), keep(storageMB, minStorageMB, plan.MaxStorageMB)
+}
+
 // clamp bounds v to [lo, hi]; a non-positive hi means no ceiling.
 func clamp(v, lo, hi int) int {
 	if v < lo {

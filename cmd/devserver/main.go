@@ -117,6 +117,7 @@ func registerFleetPassthrough(r chi.Router, passthrough http.HandlerFunc) {
 		"/v1/sandboxes/{id}/checkpoints/{name}/restore",
 		"/v1/sandboxes/{id}/snapshot",
 		"/v1/sandboxes/{id}/standby",
+		"/v1/sandboxes/{id}/resize",
 		"/v1/sandboxes/{id}/backups",
 		"/v1/sandboxes/{id}/backups/{bkp}/restore",
 		"/v1/sandboxes/{id}/forwards",

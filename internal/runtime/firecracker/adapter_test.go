@@ -197,6 +197,10 @@ func (f *fakeBackend) RestoreCheckpoint(_ context.Context, id, ckptDir string, _
 	f.ckptRestored = append(f.ckptRestored, id+"@"+ckptDir)
 	return &vm.Sandbox{ID: id, Template: "base", VMIP: "192.168.30.2", NodeAddr: f.nodeAddr}, nil
 }
+func (f *fakeBackend) RebootSandbox(_ context.Context, id, srcDir string, _, _, _ int) (*vm.Sandbox, error) {
+	f.restored = append(f.restored, id+"⟲"+srcDir)
+	return &vm.Sandbox{ID: "vm_rebooted_" + id, VMIP: "192.168.30.9", NodeAddr: f.nodeAddr}, nil
+}
 func (f *fakeBackend) RestoreSandbox(_ context.Context, id, srcDir string, _, _ int) (*vm.Sandbox, error) {
 	if f.restoreErr != nil {
 		return nil, f.restoreErr

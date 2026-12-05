@@ -39,6 +39,7 @@ func TestFleetPassthroughServesWhatTheDashboardCalls(t *testing.T) {
 	registerFleetPassthrough(r, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/v1/sandboxes/sb1/preview-token"},
+		{"POST", "/v1/sandboxes/sb1/resize"},
 		{"GET", "/v1/capabilities"},
 		{"GET", "/v1/limits"},
 		{"GET", "/v1/whoami"},

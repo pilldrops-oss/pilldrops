@@ -4,6 +4,7 @@ package vm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -64,6 +65,35 @@ func makeExt4(path string, uid, sizeMB int) error {
 	if err := os.Chmod(path, 0o600); err != nil {
 		_ = os.Remove(path)
 		return fmt.Errorf("chmod image: %w", err)
+	}
+	return nil
+}
+
+// growExt4 enlarges a stopped sandbox's ext4 image to sizeMB, never shrinking
+// it. The guest cannot grow its own disk, and a mounted one cannot be checked,
+// so this runs only while no VM has it open.
+func growExt4(path string, sizeMB int) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	want := int64(sizeMB) << 20
+	if want <= fi.Size() {
+		return nil
+	}
+	if err := os.Truncate(path, want); err != nil {
+		return fmt.Errorf("truncate: %w", err)
+	}
+	// -p repairs only what is safe without asking; resize2fs refuses an unchecked filesystem.
+	if out, err := exec.CommandContext(context.Background(), "e2fsck", "-f", "-p", path).CombinedOutput(); err != nil {
+		// Exit 1 means it fixed something, which is fine to resize.
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+			return fmt.Errorf("e2fsck: %s: %w", strings.TrimSpace(string(out)), err)
+		}
+	}
+	if out, err := exec.CommandContext(context.Background(), "resize2fs", path).CombinedOutput(); err != nil {
+		return fmt.Errorf("resize2fs: %s: %w", strings.TrimSpace(string(out)), err)
 	}
 	return nil
 }

@@ -117,6 +117,9 @@ func (m *Manager) SnapshotSandbox(context.Context, string, string) error {
 func (m *Manager) RestoreSandbox(context.Context, string, string, int, int) (*Sandbox, error) {
 	return nil, ErrUnsupported
 }
+func (m *Manager) RebootSandbox(context.Context, string, string, int, int, int) (*Sandbox, error) {
+	return nil, ErrUnsupported
+}
 func (m *Manager) DiskPressure() bool             { return false }
 func (m *Manager) ActiveCount() int               { return 0 }
 func (m *Manager) ActiveSandboxes() []SandboxInfo { return nil }

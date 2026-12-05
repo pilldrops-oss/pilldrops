@@ -10,6 +10,12 @@ import (
 	rt "github.com/pilldrops-oss/pilldrops/internal/runtime"
 )
 
+// Reboot implements rt.Rebooter: a container's restore already boots from its
+// committed disk at the size spec names.
+func (r *Runtime) Reboot(ctx context.Context, snap rt.SnapshotRef, spec rt.BootSpec) (rt.Instance, error) {
+	return r.Restore(ctx, snap, spec)
+}
+
 // Restore boots the sandbox from its committed snapshot image, falling back to
 // the template base image if the snapshot is missing.
 func (r *Runtime) Restore(ctx context.Context, snap rt.SnapshotRef, spec rt.BootSpec) (rt.Instance, error) {

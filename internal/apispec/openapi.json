@@ -385,6 +385,87 @@
         }
       }
     },
+    "/v1/sandboxes/{id}/resize": {
+      "post": {
+        "summary": "Resize a sandbox",
+        "description": "Give the sandbox new vCPUs, memory or a larger disk, within the plan's limits (a larger value is lowered to the limit, and the response says what was granted). The sandbox boots again to take the new size: its files stay, its running processes start over and its start command runs again. A disk grows but never shrinks. Fields left out keep their current value.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "vcpu": {
+                    "type": "integer",
+                    "description": "vCPUs; omit to keep."
+                  },
+                  "memory_mb": {
+                    "type": "integer",
+                    "description": "Memory in MB; omit to keep."
+                  },
+                  "storage_mb": {
+                    "type": "integer",
+                    "description": "Disk in MB; omit to keep. Only grows."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Running at the new size",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "vcpu": {
+                      "type": "integer"
+                    },
+                    "memory_mb": {
+                      "type": "integer"
+                    },
+                    "storage_mb": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "description": "The sandbox was woken while it was being resized; try again."
+          },
+          "501": {
+            "description": "This node's runtime cannot resize a sandbox."
+          }
+        }
+      }
+    },
     "/v1/sandboxes/{id}/standby": {
       "post": {
         "summary": "Freeze a sandbox in RAM",

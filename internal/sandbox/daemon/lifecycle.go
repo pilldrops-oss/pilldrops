@@ -188,6 +188,31 @@ func (d *Daemon) Resume(ctx context.Context, id string) error {
 // ResumeTimed is Resume reporting how long the restore took; zero when the
 // sandbox was already running.
 func (d *Daemon) ResumeTimed(ctx context.Context, id string) (took time.Duration, err error) {
+	return d.resume(ctx, id, nil)
+}
+
+// Size is a sandbox's machine shape; a zero field keeps the current value.
+type Size struct{ VCPU, MemMiB, StorageMB int }
+
+// ErrResizeRaced is a resize that found its sandbox woken between the pause and the boot.
+var ErrResizeRaced = errors.New("the sandbox was woken while it was being resized; try again")
+
+// Resize gives a sandbox a new size. A memory image comes back only at the
+// size it was taken, so the sandbox pauses and boots afresh over its disk:
+// files stay, running processes do not, and its start command runs again.
+func (d *Daemon) Resize(ctx context.Context, id string, to Size) error {
+	if _, ok := d.cfg.Runtime.(rt.Rebooter); !ok {
+		return fmt.Errorf("%w: this runtime cannot resize a sandbox", rt.ErrUnsupported)
+	}
+	if err := d.Pause(ctx, id); err != nil {
+		return fmt.Errorf("pause before resize: %w", err)
+	}
+	_, err := d.resume(ctx, id, &to)
+	return err
+}
+
+// resume is ResumeTimed, or with resize a cold boot at that size (see Resize).
+func (d *Daemon) resume(ctx context.Context, id string, resize *Size) (took time.Duration, err error) {
 	ctx, span := observability.StartInternal(ctx, "daemon.Resume", attribute.String("sandbox_id", id))
 	defer func() { observability.End(span, err) }()
 
@@ -202,6 +227,10 @@ func (d *Daemon) ResumeTimed(ctx context.Context, id string) (took time.Duration
 	defer release()
 
 	d.mu.Lock()
+	if resize != nil && sb.State != StatePaused {
+		d.mu.Unlock()
+		return 0, ErrResizeRaced
+	}
 	if sb.State == StateRunning {
 		// Still a caller asking for it: activity, which a capture that woke
 		// the sandbox reads before putting it back to sleep.
@@ -239,6 +268,9 @@ func (d *Daemon) ResumeTimed(ctx context.Context, id string) (took time.Duration
 		memMiB = d.cfg.DefaultMem
 	}
 	storageMB := sb.StorageMB
+	if resize != nil {
+		vcpu, memMiB, storageMB = orKeep(resize.VCPU, vcpu), orKeep(resize.MemMiB, memMiB), orKeep(resize.StorageMB, storageMB)
+	}
 	d.mu.Unlock()
 
 	// A node that was cut off long enough to be reaped may have had this
@@ -257,10 +289,19 @@ func (d *Daemon) ResumeTimed(ctx context.Context, id string) (took time.Duration
 
 	restoreStart := d.clock.Now()
 	restoreCtx, restoreSpan := observability.StartInternal(ctx, "runtime.Restore", attribute.String("sandbox_id", id))
-	inst, err := d.cfg.Runtime.Restore(restoreCtx, snap, rt.BootSpec{
+	boot := d.cfg.Runtime.Restore
+	var ident rt.Identity
+	identHash := ""
+	if resize != nil {
+		boot = d.cfg.Runtime.(rt.Rebooter).Reboot
+		// The guest's identity was in the memory a reboot leaves behind.
+		ident, identHash = d.identityFor(id)
+	}
+	inst, err := boot(restoreCtx, snap, rt.BootSpec{
 		SandboxID: id,
 		Template:  rt.Template{Name: template, Image: image, Ports: ports},
 		VCPU:      vcpu, MemMiB: memMiB, StorageMB: storageMB,
+		Identity: ident,
 	})
 	observability.End(restoreSpan, err)
 	if err != nil {
@@ -282,6 +323,15 @@ func (d *Daemon) ResumeTimed(ctx context.Context, id string) (took time.Duration
 	d.metrics.ResumeDuration.Observe(took)
 
 	d.mu.Lock()
+	if resize != nil {
+		// Close the old size's usage before the meter takes the new one.
+		sb.meter.sample(d.clock.Now())
+		sb.VCPU, sb.MemMiB, sb.StorageMB = vcpu, memMiB, storageMB
+		sb.meter.vcpu, sb.meter.memMiB, sb.meter.storageMB = vcpu, memMiB, storageMB
+		if identHash != "" {
+			sb.IdentityHash = identHash
+		}
+	}
 	sb.inst = inst
 	sb.State = StateRunning
 	sb.LastActiveAt = d.clock.Now()
@@ -304,7 +354,7 @@ func (d *Daemon) ResumeTimed(ctx context.Context, id string) (took time.Duration
 	// restore brought it back with the rest of the guest, so relaunching would
 	// leave two copies fighting over the port — the same guard RestoreCheckpoint
 	// makes on meta.Kind, which Restore has no meta to read.
-	if startCmd != "" && !d.cfg.Runtime.Capabilities().MemoryRestore {
+	if startCmd != "" && (resize != nil || !d.cfg.Runtime.Capabilities().MemoryRestore) {
 		if err := inst.StartServer(ctx, startCmd, startEnv); err != nil {
 			d.log().Warn("resume: app restart failed", "sandbox_id", id, "error", err)
 		}
@@ -661,4 +711,12 @@ func (d *Daemon) templateInUse(tmpl string) bool {
 func captureTemplate(orgID, tmpl string) bool {
 	return strings.HasPrefix(tmpl, rehomePrefix) ||
 		strings.HasPrefix(tmpl, store.SnapshotTemplateID(orgID, store.MoveSnapshotName("")))
+}
+
+// orKeep is v, or current when v asks for no change.
+func orKeep(v, current int) int {
+	if v > 0 {
+		return v
+	}
+	return current
 }

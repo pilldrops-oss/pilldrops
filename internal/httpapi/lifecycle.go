@@ -8,6 +8,7 @@ import (
 
 	"github.com/pilldrops-oss/pilldrops/internal/entitlements"
 	rt "github.com/pilldrops-oss/pilldrops/internal/runtime"
+	"github.com/pilldrops-oss/pilldrops/internal/sandbox"
 	"github.com/pilldrops-oss/pilldrops/internal/sandbox/daemon"
 )
 
@@ -135,6 +136,59 @@ func (s *Server) handleTimeout(w http.ResponseWriter, r *http.Request) {
 }
 
 // othersThan drops one sandbox from a list.
+// handleResize gives a sandbox a new size within its plan. The sandbox boots
+// again to take it: its files stay, its running processes start over.
+func (s *Server) handleResize(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !s.owns(r, id) {
+		writeErr(w, http.StatusNotFound, "sandbox not found")
+		return
+	}
+	var body struct {
+		VCPU      int `json:"vcpu"`
+		MemoryMB  int `json:"memory_mb"`
+		StorageMB int `json:"storage_mb"`
+	}
+	if !decodeBody(r, &body) {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if body.VCPU < 0 || body.MemoryMB < 0 || body.StorageMB < 0 || body.VCPU+body.MemoryMB+body.StorageMB == 0 {
+		writeErr(w, http.StatusBadRequest, `give at least one of "vcpu", "memory_mb" or "storage_mb"`)
+		return
+	}
+	info, ok := s.d.Get(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "sandbox not found")
+		return
+	}
+	vcpu, mem, storage := sandbox.ClampSize(body.VCPU, body.MemoryMB, body.StorageMB, planLimits(s.orgPlan(r.Context(), orgID(r))))
+	if storage > 0 && storage < info.StorageMB {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("a disk can grow but not shrink: it is %d MB", info.StorageMB))
+		return
+	}
+	if err := s.d.Resize(r.Context(), id, daemon.Size{VCPU: vcpu, MemMiB: mem, StorageMB: storage}); err != nil {
+		switch {
+		case errors.Is(err, rt.ErrUnsupported):
+			writeErr(w, http.StatusNotImplemented, err.Error())
+		case errors.Is(err, daemon.ErrResizeRaced):
+			writeErr(w, http.StatusConflict, err.Error())
+		default:
+			writeErr(w, statusForErr(err), err.Error())
+		}
+		return
+	}
+	after, _ := s.d.Get(id)
+	// The granted size beside the request, so a clamp is visible.
+	s.auditDetail(r, "sandbox.resize", id, map[string]any{
+		"vcpu": after.VCPU, "memory_mb": after.MemMiB, "storage_mb": after.StorageMB,
+		"requested": body,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": id, "status": after.State, "vcpu": after.VCPU, "memory_mb": after.MemMiB, "storage_mb": after.StorageMB,
+	})
+}
+
 // grantTimeout applies the plan to a requested lifetime in seconds. A negative
 // one asks for no expiry, which needs a persistent plan with a workstation to
 // spare among others (the org's other sandboxes); a positive one is clamped to
