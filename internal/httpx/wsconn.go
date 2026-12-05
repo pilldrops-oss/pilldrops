@@ -1,4 +1,4 @@
-package orchestrator
+package httpx
 
 import (
 	"errors"
@@ -10,16 +10,19 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// wsConn is a net.Conn over binary WebSocket frames, one data connection of a
-// share tunnel. A closed socket reads as EOF, the way the HTTP client expects a
-// peer that hung up to look.
-type wsConn struct {
+// WSConn is a net.Conn over binary WebSocket frames, for carrying a raw stream
+// (a share tunnel's connection, a TCP tunnel) through a front that passes only
+// WebSockets. A closed socket reads as EOF, the way a peer that hung up looks.
+type WSConn struct {
 	ws      *websocket.Conn
 	reader  io.Reader
 	writeMu sync.Mutex
 }
 
-func (c *wsConn) Read(p []byte) (int, error) {
+// NewWSConn wraps an open WebSocket.
+func NewWSConn(ws *websocket.Conn) *WSConn { return &WSConn{ws: ws} }
+
+func (c *WSConn) Read(p []byte) (int, error) {
 	for {
 		if c.reader == nil {
 			kind, r, err := c.ws.NextReader()
@@ -46,7 +49,7 @@ func (c *wsConn) Read(p []byte) (int, error) {
 	}
 }
 
-func (c *wsConn) Write(p []byte) (int, error) {
+func (c *WSConn) Write(p []byte) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if err := c.ws.WriteMessage(websocket.BinaryMessage, p); err != nil {
@@ -55,20 +58,20 @@ func (c *wsConn) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *wsConn) Close() error {
+func (c *WSConn) Close() error {
 	_ = c.ws.WriteControl(websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
 	return c.ws.Close()
 }
 
-func (c *wsConn) LocalAddr() net.Addr  { return c.ws.LocalAddr() }
-func (c *wsConn) RemoteAddr() net.Addr { return c.ws.RemoteAddr() }
+func (c *WSConn) LocalAddr() net.Addr  { return c.ws.LocalAddr() }
+func (c *WSConn) RemoteAddr() net.Addr { return c.ws.RemoteAddr() }
 
-func (c *wsConn) SetDeadline(t time.Time) error {
+func (c *WSConn) SetDeadline(t time.Time) error {
 	if err := c.ws.SetReadDeadline(t); err != nil {
 		return err
 	}
 	return c.ws.SetWriteDeadline(t)
 }
-func (c *wsConn) SetReadDeadline(t time.Time) error  { return c.ws.SetReadDeadline(t) }
-func (c *wsConn) SetWriteDeadline(t time.Time) error { return c.ws.SetWriteDeadline(t) }
+func (c *WSConn) SetReadDeadline(t time.Time) error  { return c.ws.SetReadDeadline(t) }
+func (c *WSConn) SetWriteDeadline(t time.Time) error { return c.ws.SetWriteDeadline(t) }

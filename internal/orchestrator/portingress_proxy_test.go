@@ -63,7 +63,7 @@ func TestForwardTunnelGoesThroughTheConfiguredProxy(t *testing.T) {
 	}
 	s.reg.Place("sb1", "n1")
 
-	conn, err := s.dialNodeTunnel(t.Context(), "sb1", 5432, "tcp")
+	conn, err := s.dialNodeTunnel(t.Context(), "sb1", 5432, "tcp", false)
 	if err != nil {
 		t.Fatal(err)
 	}

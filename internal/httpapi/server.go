@@ -233,6 +233,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	route("POST /v1/sandboxes", s.auth(s.handleCreate))
 	route("GET /v1/sandboxes", s.auth(s.handleList))
 	route("GET /v1/sandboxes/{id}", s.auth(s.handleGet))
+	route("GET /v1/sandboxes/{id}/preview-token", s.auth(s.handlePreviewToken))
 	route("PATCH /v1/sandboxes/{id}", s.auth(s.handleRename))
 	route("GET /v1/sandboxes/{id}/preview-status", s.auth(s.handlePreviewStatus))
 	route("DELETE /v1/sandboxes/{id}", s.auth(s.handleDestroy))

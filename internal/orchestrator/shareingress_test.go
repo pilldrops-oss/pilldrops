@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 )
 
 const testShareDomain = "share.example.com"
@@ -73,7 +75,7 @@ func pipeShareConn(t *testing.T, base, id, local string) {
 	if err != nil {
 		return
 	}
-	remote := &wsConn{ws: ws}
+	remote := httpx.NewWSConn(ws)
 	defer remote.Close()
 	app, err := net.Dial("tcp", local)
 	if err != nil {

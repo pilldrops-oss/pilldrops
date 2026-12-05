@@ -20,11 +20,13 @@ const (
 	// for a screen. Reserved on every sandbox so the proxy can reach it without
 	// the template having declared it.
 	DesktopPort = 6080
+	// SSHPort is envd's SSH server, reached only through the owner's tunnel.
+	SSHPort = 2222
 )
 
 // IsPlatformPort reports whether a port belongs to the platform rather than to a user app.
 func IsPlatformPort(port int) bool {
-	return port == TerminalPort || port == DesktopPort
+	return port == TerminalPort || port == DesktopPort || port == SSHPort
 }
 
 // Sentinel errors the daemon and API translate to status codes.

@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/pilldrops-oss/pilldrops/internal/httpx"
 	"github.com/pilldrops-oss/pilldrops/internal/store"
 )
 
@@ -36,7 +37,7 @@ func (ts *connectorTestServer) nodeDialDest(t *testing.T, key, sb, dest string) 
 		}
 		t.Fatalf("dest dial %s: %v %s", dest, err, status)
 	}
-	c := &wsConn{ws: ws}
+	c := httpx.NewWSConn(ws)
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }

@@ -51,7 +51,7 @@ func (r *Runtime) bootImage(ctx context.Context, spec rt.BootSpec, img string) (
 	}
 	// De-duped: publishing the same container port twice races on the host
 	// port allocation.
-	pubPorts := append([]int{terminalPort}, spec.Template.Ports...)
+	pubPorts := append([]int{terminalPort, rt.SSHPort}, spec.Template.Ports...)
 	if wantsDesktop(spec.Template) {
 		pubPorts = append(pubPorts, desktopPort)
 	}
