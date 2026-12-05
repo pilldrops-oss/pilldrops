@@ -69,6 +69,8 @@ gosec|G104|internal/vm/storage.go
 gosec|G104|internal/vm/types.go
 gosec|G115|cmd/envd/entropy_linux.go
 gosec|G115|cmd/envd/main.go
+# cmd/envd/ssh.go: terminal sizes from SSH requests and process exit codes; both fit their target type.
+gosec|G115|cmd/envd/ssh.go
 gosec|G115|cmd/envd/vsock.go
 gosec|G115|internal/artifact/header/serialization.go
 gosec|G115|internal/cron/schedule.go
@@ -132,6 +134,8 @@ gosec|G304|cmd/devserver/main.go
 gosec|G304|cmd/devserver/vault.go
 gosec|G304|cmd/envd/env.go
 gosec|G304|cmd/envd/main.go
+# cmd/envd/ssh.go: reads the login user's own ~/.ssh/authorized_keys and its host key, paths built from HOME.
+gosec|G304|cmd/envd/ssh.go
 gosec|G304|cmd/pilldrops-join/main.go
 gosec|G304|internal/artifact/fs.go
 gosec|G304|internal/httpapi/imagebuild.go
@@ -170,6 +174,8 @@ osv|GO-2026-5327|go.mongodb.org/mongo-driver
 osv|GO-2026-5774|github.com/go-chi/chi/v5
 osv|GO-2026-5775|github.com/go-chi/chi/v5
 osv|GO-2026-5777|github.com/go-chi/chi/v5
+# golang.org/x/crypto: direct since the SSH server; the advisory is openpgp, which nothing imports.
+osv|GO-2026-5932|golang.org/x/crypto
 staticcheck|SA4000|internal/vm/uid_test.go
 staticcheck|U1000|internal/httpapi/routesplit_test.go
 
