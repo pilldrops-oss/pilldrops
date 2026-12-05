@@ -353,6 +353,13 @@ type OOMKilledReporter interface {
 	OOMKilled() bool
 }
 
+// Rebooter boots a paused sandbox afresh over its own disk at spec's size,
+// leaving its memory image behind. It is how a sandbox is resized: a memory
+// restore comes back only at the size it was taken. Files stay; processes do not.
+type Rebooter interface {
+	Reboot(ctx context.Context, snap SnapshotRef, spec BootSpec) (Instance, error)
+}
+
 // Reviver is an optional Liveness companion. Casualty reports that the last
 // Alive read found the instance stopped by its own engine restarting (dockerd
 // without live-restore) rather than dead; Revive starts it again and returns

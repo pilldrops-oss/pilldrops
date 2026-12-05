@@ -119,6 +119,10 @@ func TestPlatformToolsCallTheRouteTheyClaim(t *testing.T) {
 			tool: "renew_sandbox", args: map[string]any{"sandbox_id": "sb_1", "timeout_seconds": float64(-1)},
 			method: "POST", path: "/v1/sandboxes/sb_1/timeout", body: `{"seconds":-1}`,
 		},
+		"resize_sandbox sends only the fields given": {
+			tool: "resize_sandbox", args: map[string]any{"sandbox_id": "sb_1", "vcpu": float64(4)},
+			method: "POST", path: "/v1/sandboxes/sb_1/resize", body: `{"vcpu":4}`,
+		},
 		"list_files": {
 			tool: "list_files", args: map[string]any{"sandbox_id": "sb_1", "path": "/app/src"},
 			method: "GET", path: "/v1/sandboxes/sb_1/filesystem/list?path=app%2Fsrc",

@@ -252,6 +252,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	route("POST /v1/sandboxes/{id}/fork", s.auth(s.handleFork))
 	route("POST /v1/sandboxes/{id}/visibility", s.auth(s.handleVisibility))
 	route("POST /v1/sandboxes/{id}/timeout", s.auth(s.handleTimeout))
+	route("POST /v1/sandboxes/{id}/resize", s.auth(s.handleResize))
 	route("POST /v1/sandboxes/{id}/refresh", s.auth(s.handleRefresh))
 
 	// Config is applied per-exec, so a change lands on the next command.

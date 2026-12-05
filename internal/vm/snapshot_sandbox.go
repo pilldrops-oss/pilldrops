@@ -323,6 +323,113 @@ func (m *Manager) RestoreSandbox(ctx context.Context, sandboxID, srcDir string, 
 	return sb, nil
 }
 
+// RebootSandbox boots a paused sandbox afresh over its own disk at a new size,
+// leaving its memory image behind: a memory restore comes back only at the
+// size it was taken, so this is how a sandbox is resized. Files stay; running
+// processes do not. storageMB grows the disk first and never shrinks it.
+func (m *Manager) RebootSandbox(ctx context.Context, sandboxID, srcDir string, vcpu, memMB, storageMB int) (*Sandbox, error) {
+	meta, err := readSnapMeta(srcDir)
+	if err != nil {
+		return nil, fmt.Errorf("read snapshot meta: %w", err)
+	}
+	rootfs := captureRootfs(srcDir)
+	if rootfs == "" && meta.RootfsPath != "" {
+		if _, statErr := os.Stat(meta.RootfsPath); statErr == nil {
+			rootfs = meta.RootfsPath
+		}
+	}
+	origIP := net.ParseIP(meta.VMIP)
+	if origIP == nil {
+		return nil, fmt.Errorf("snapshot meta has invalid vmip %q", meta.VMIP)
+	}
+	if meta.Token == "" {
+		return nil, fmt.Errorf("reboot %s: %w: snapshot %s carries no access token", sandboxID, ErrCredentialPush, srcDir)
+	}
+	if _, err := os.Stat(meta.OverlayPath); err != nil {
+		return nil, fmt.Errorf("sandbox disk: %w", err)
+	}
+	// Gone before the disk changes: restoring this memory over a resized
+	// filesystem would corrupt it, so from here only a reboot brings it back.
+	_ = os.Remove(filepath.Join(srcDir, "mem"))
+	_ = os.Remove(filepath.Join(srcDir, "state"))
+	if err := growExt4(meta.OverlayPath, storageMB); err != nil {
+		return nil, fmt.Errorf("grow disk: %w", err)
+	}
+	uid := vmUID(m.config.NonRootVMM, sandboxID)
+	if err := os.Chown(meta.OverlayPath, uid, uid); err != nil {
+		return nil, fmt.Errorf("chown disk for reboot: %w", err)
+	}
+	if err := ownVolumes(meta.Volumes, uid); err != nil {
+		return nil, err
+	}
+
+	var (
+		nsName, nsPath, tapName string
+		nodeAddr                = origIP.String() + ":6001"
+		teardown                func()
+	)
+	if m.config.NetNS {
+		ns, err := setupNetNS(sandboxID, uid, meta.TapName, origIP, meta.Egress, m.log)
+		if err != nil {
+			return nil, fmt.Errorf("netns: %w", err)
+		}
+		nsName, nsPath, tapName, nodeAddr = ns.Name, ns.NetNSPath, ns.TapName, ns.NodeAddr
+		teardown = func() { teardownNetNS(ns.Name) }
+	} else {
+		netw := &NetworkSetup{TapName: meta.TapName, VMIP: origIP}
+		if meta.TapName == "" || !tapExists(meta.TapName) {
+			n, err := SetupVMNetworkWithIP(origIP, uid)
+			if err != nil {
+				return nil, fmt.Errorf("network (same IP): %w", err)
+			}
+			netw = n
+		}
+		tapName = netw.TapName
+		teardown = func() { TeardownVMNetwork(netw.TapName) }
+	}
+
+	// A diff taken against the old memory would be applied to a machine that no longer has it.
+	_ = os.Remove(filepath.Join(m.lineageDir(sandboxID), memBaseLink))
+	t0 := time.Now()
+	// The token rides the kernel cmdline as a cold boot's always does, so no vsock push is needed.
+	// Background, as ColdBoot's: the SDK kills the VMM when this context ends,
+	// and the caller's is a request that ends as soon as it is answered.
+	machine, err := startFirecracker(context.Background(), FirecrackerConfig{
+		SandboxID: sandboxID, Template: meta.Template, RootfsPath: rootfs,
+		TapName: tapName, VMIP: origIP, OverlayPath: meta.OverlayPath,
+		VCPUs: vcpu, MemoryMB: memMB, NetNS: nsPath, Volumes: meta.Volumes,
+		TokenHash: sbtoken.HashHex(meta.Token), Config: m.config,
+	})
+	if err != nil {
+		teardown()
+		return nil, fmt.Errorf("reboot: %w", err)
+	}
+	p := restoreParams{
+		SandboxID: sandboxID, Template: meta.Template, RootfsPath: rootfs,
+		TapName: tapName, VMIP: origIP, NodeAddr: nodeAddr, OverlayPath: meta.OverlayPath,
+		VCPU: vcpu, MemMB: memMB, NetNSPath: nsPath, NetNSName: nsName,
+		Token: meta.Token, BootType: "cold", Volumes: meta.Volumes, Egress: meta.Egress,
+	}
+	sb, err := m.attachRestored(p, machine, t0)
+	if err != nil {
+		_ = machine.Stop(ctx)
+		teardown()
+		return nil, fmt.Errorf("envd not ready after reboot: %w", err)
+	}
+	if sb.NetNS == "" {
+		m.saveTap(sandboxID, sb.TapName)
+	}
+	// Re-keyed from the boot-time VM id, as a resume does.
+	if meta.ID != "" && meta.ID != sandboxID {
+		m.removeToken(meta.ID)
+		m.removeEndpoint(meta.ID)
+		m.removeTap(meta.ID)
+	}
+	m.log.Info("sandbox_rebooted", zap.String("sandbox_id", sandboxID),
+		zap.Int("vcpus", vcpu), zap.Int("memory_mb", memMB), zap.Int64("boot_ms", sb.BootMs))
+	return sb, nil
+}
+
 // restoreParams is what booting a sandbox from a snapshot image needs. A fork
 // and a resume fill it from different places - a fork mints a token and boots a
 // copy of the image, a resume reuses the captured token and the sandbox's own
@@ -411,11 +518,14 @@ func (m *Manager) attachRestored(p restoreParams, machine FirecrackerMachine, bo
 	// restore did exactly that, and every later memory operation on a healthy
 	// sandbox then failed on a missing file. Warn rather than fail: the worst
 	// case is the path we would have kept anyway.
-	if base, err := m.adoptMemBase(p.SandboxID, p.MemPath); err != nil {
-		m.log.Warn("mem_base_adopt_failed",
-			zap.String("sandbox_id", p.SandboxID), zap.String("mem", p.MemPath), zap.Error(err))
-	} else {
-		sb.MemBase = base
+	// A cold boot has no memory image, so its first pause writes a full one.
+	if p.MemPath != "" {
+		if base, err := m.adoptMemBase(p.SandboxID, p.MemPath); err != nil {
+			m.log.Warn("mem_base_adopt_failed",
+				zap.String("sandbox_id", p.SandboxID), zap.String("mem", p.MemPath), zap.Error(err))
+		} else {
+			sb.MemBase = base
+		}
 	}
 	m.mu.Lock()
 	m.active[p.SandboxID] = sb

@@ -39,6 +39,8 @@ type vmBackend interface {
 	SnapshotSandbox(ctx context.Context, id, destDir string) error
 	// RestoreSandbox boots a VM from a per-sandbox snapshot in srcDir.
 	RestoreSandbox(ctx context.Context, id, srcDir string, vcpu, memMB int) (*vm.Sandbox, error)
+	// RebootSandbox cold-boots a paused sandbox over its own disk at a new size.
+	RebootSandbox(ctx context.Context, id, srcDir string, vcpu, memMB, storageMB int) (*vm.Sandbox, error)
 	// DiscardSnapshot releases the overlay, tap and records a snapshot in srcDir kept.
 	DiscardSnapshot(srcDir string) error
 	// SetNetworks replaces a sandbox's tag-network membership and returns the
@@ -314,6 +316,19 @@ func (r *fcRuntime) Restore(ctx context.Context, ref rt.SnapshotRef, spec rt.Boo
 	}
 	sb, err := r.be.RestoreSandbox(ctx, spec.SandboxID, ref.Path, spec.VCPU, spec.MemMiB)
 	if err != nil {
+		return nil, err
+	}
+	return r.instance(ctx, sb, spec)
+}
+
+// Reboot implements rt.Rebooter. The guest's identity lived in memory that is
+// not coming back, so spec carries a fresh one.
+func (r *fcRuntime) Reboot(ctx context.Context, ref rt.SnapshotRef, spec rt.BootSpec) (rt.Instance, error) {
+	sb, err := r.be.RebootSandbox(ctx, spec.SandboxID, ref.Path, spec.VCPU, spec.MemMiB, spec.StorageMB)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.deliverIdentity(ctx, sb.ID, spec); err != nil {
 		return nil, err
 	}
 	return r.instance(ctx, sb, spec)

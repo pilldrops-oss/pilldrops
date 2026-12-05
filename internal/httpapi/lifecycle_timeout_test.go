@@ -146,3 +146,27 @@ func TestTimeoutWithoutSecondsIsRefusedAndKeepsTheTTL(t *testing.T) {
 		t.Fatalf("a refused /timeout moved the expiry from %v to %v", before, after)
 	}
 }
+
+// A resize asks for something real, never shrinks a disk, and on a runtime
+// that cannot reboot says so without touching the sandbox.
+func TestResizeRefusesWhatItCannotDo(t *testing.T) {
+	srv, key := newTestServer(t)
+	id := createBox(t, srv.URL, key, `{"template":"base","storage_mb":1024}`)
+
+	for body, want := range map[string]int{
+		`{}`:                 http.StatusBadRequest,
+		`{"vcpu":-1}`:        http.StatusBadRequest,
+		`{"storage_mb":600}`: http.StatusBadRequest,
+		`{"vcpu":2}`:         http.StatusNotImplemented,
+	} {
+		if code, out := do(t, "POST", srv.URL+"/v1/sandboxes/"+id+"/resize", key, body); code != want {
+			t.Errorf("resize %s = %d (%v), want %d", body, code, out, want)
+		}
+	}
+	if code, _ := do(t, "POST", srv.URL+"/v1/sandboxes/sb-nope/resize", key, `{"vcpu":2}`); code != http.StatusNotFound {
+		t.Errorf("resize of an unknown sandbox = %d, want 404", code)
+	}
+	if code, out := do(t, "GET", srv.URL+"/v1/sandboxes/"+id, key, ""); code != http.StatusOK || out["status"] != "running" {
+		t.Errorf("after refused resizes the sandbox is %v (%d), want running", out["status"], code)
+	}
+}
