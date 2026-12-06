@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pilldrops-oss/pilldrops/internal/cluster"
+	"github.com/pilldrops-oss/pilldrops/internal/store"
 )
 
 // frameGuardFor proxies a preview request to a fake node returning status and
@@ -165,6 +167,41 @@ func TestPortalOriginGuard(t *testing.T) {
 	for _, bad := range []string{"app.example.com", "https://", "https://app.example.com/path", "https://a.com https://evil.com", "https://a.com; script-src *", "*", "ftp://a.com", "http://app.example.com"} {
 		if err := PortalOriginGuardError(bad); err == nil {
 			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+// A link to a sandbox that no longer exists says the preview has ended; one to
+// a live private sandbox still asks for its access link, paused or not.
+func TestPreviewOfAGoneSandboxSaysItEnded(t *testing.T) {
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "p.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := NewServer("k", "t")
+	s.sandboxDomain = ""
+	s.SetStore(st)
+	if err := st.SaveSandbox(t.Context(), store.SandboxRecord{ID: "sb-paused", OrgID: "u:a", Template: "base", State: "paused", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]struct {
+		status int
+		text   string
+	}{
+		"sb-gone":   {http.StatusGone, "This preview has ended"},
+		"sb-paused": {http.StatusForbidden, "This sandbox preview is private"},
+	} {
+		req := httptest.NewRequest("GET", "/preview/"+id+"/8000/", nil) // no token
+		w := httptest.NewRecorder()
+		if s.authorizePreview(w, req, id, 8000) {
+			t.Fatalf("%s: expected a refusal", id)
+		}
+		if w.Code != want.status || !strings.Contains(w.Body.String(), want.text) {
+			t.Errorf("%s: %d %q, want %d with %q", id, w.Code, w.Body.String()[:60], want.status, want.text)
+		}
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Errorf("%s: page lost the frame guard", id)
 		}
 	}
 }

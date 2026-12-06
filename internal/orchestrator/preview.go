@@ -154,6 +154,15 @@ const previewPrivatePage = `<!doctype html><meta charset="utf-8"><title>Private 
 <p>Open it with the <code>viewer_url</code> from the create response (or the dashboard). The link carries an access token; the bare URL isn't reachable. Create with <code>public: true</code> to make a preview shareable without a token.</p>
 <p style="margin-top:10px">If this link used to work: changing a sandbox's visibility retracts every preview link issued before the change. Mint a new one with <code>GET /v1/sandboxes/&lt;id&gt;/preview-token?port=&lt;port&gt;</code>.</p></div>`
 
+// previewEndedPage answers a link to a sandbox that no longer exists: an old
+// pull-request preview, or one past its lifetime. A token cannot bring it back.
+const previewEndedPage = `<!doctype html><meta charset="utf-8"><title>Preview ended</title>
+<style>html,body{margin:0;height:100%;display:grid;place-items:center;background:#0e0e10;color:#e8eaed;font-family:system-ui,Segoe UI,Roboto,sans-serif}
+.c{max-width:440px;text-align:center;padding:32px}h1{font-size:19px;margin:0 0 10px}p{color:#9aa0a6;font-size:14px;line-height:1.5;margin:0}</style>
+<div class="c"><h1>This preview has ended</h1>
+<p>The sandbox behind this link was stopped or reached the end of its lifetime, so there is nothing to show any more.</p>
+<p style="margin-top:10px">If this was a pull-request preview, push a new commit or re-run the check to get a fresh link.</p></div>`
+
 // previewPlatformPortPage is the refusal for the terminal and desktop ports,
 // where public: true does not apply, so the generic page's advice would mislead.
 const previewPlatformPortPage = `<!doctype html><meta charset="utf-8"><title>Owner access only</title>
@@ -217,6 +226,13 @@ func (s *Server) authorizePreview(w http.ResponseWriter, r *http.Request, id str
 	}
 	setPreviewGuards(w.Header(), s.previewGuardDomain(r), s.portalOrigin)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// A sandbox that is gone says so: the private page sent people looking for a
+	// token that could never help. Storeless replicas cannot tell, and keep it.
+	if _, found, err := s.previewRow(r.Context(), id); err == nil && !found && s.st.Load() != nil {
+		w.WriteHeader(http.StatusGone)
+		_, _ = w.Write([]byte(previewEndedPage)) //nolint:errcheck // best-effort: status/headers already committed
+		return false
+	}
 	w.WriteHeader(http.StatusForbidden)
 	page := previewPrivatePage
 	if rt.IsPlatformPort(port) {
