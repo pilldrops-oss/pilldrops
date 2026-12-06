@@ -45,6 +45,8 @@ type fakeSnapshotNode struct {
 	rootfs      []byte
 	lieDigest   bool
 	rootfsReads int
+	// createBody is the last create request the node was sent.
+	createBody string
 	// exportOrgs is the org each snapshot-export call verifiably named, "" for none.
 	exportOrgs []string
 }
@@ -128,7 +130,10 @@ func newFakeSnapshotNode(t *testing.T) *fakeSnapshotNode {
 	})
 	// A create that, like a node whose own row write failed, leaves no row.
 	mux.HandleFunc("POST /v1/sandboxes", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+		b, _ := io.ReadAll(r.Body)
+		n.mu.Lock()
+		n.createBody = string(b)
+		n.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck // test
 			"id": "sb-made-here", "template": "base", "status": "running",
@@ -570,6 +575,68 @@ func TestASnapshotOfAnotherOrgsSandboxNamesThatOrgToTheNode(t *testing.T) {
 	for i, org := range f.node.exportOrgs {
 		if org != "u:acme" {
 			t.Errorf("snapshot-export call %d named org %q, want u:acme", i, org)
+		}
+	}
+}
+
+// A snapshot of a private sandbox holds what that sandbox held, so it is its
+// saver's alone: another key in the same org cannot list, read, boot or delete it.
+func TestASnapshotOfAPrivateSandboxIsPrivate(t *testing.T) {
+	f := newSnapshotFleet(t)
+	owner, ownerKey, err := f.st.CreateKey(t.Context(), "owner", "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, peerKey, err := f.st.CreateKey(t.Context(), "peer", "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SaveSandbox(t.Context(), store.SandboxRecord{
+		ID: "sb-1", OrgID: "default", NodeID: "node-fc", Template: "base", State: "running",
+		CreatedBy: owner.ID, Visibility: "private", CreatedAt: 1, UpdatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if status, out := f.do(t, "POST", "/v1/sandboxes/sb-1/snapshot", ownerKey, `{"name":"mine"}`); status != http.StatusAccepted {
+		t.Fatalf("save: %d %v", status, out["_raw"])
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		_, out := f.do(t, "GET", "/v1/snapshots/mine", ownerKey, "")
+		if out["status"] == "ready" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("snapshot never became ready: %v", out["_raw"])
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if _, out := f.do(t, "GET", "/v1/snapshots", peerKey, ""); strings.Contains(out["_raw"].(string), `"mine"`) {
+		t.Error("another key's list shows the private snapshot")
+	}
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/v1/snapshots/mine", ""},
+		{"DELETE", "/v1/snapshots/mine", ""},
+		{"POST", "/v1/sandboxes", `{"snapshot":"mine"}`},
+	} {
+		if status, _ := f.do(t, c.method, c.path, peerKey, c.body); status != http.StatusNotFound {
+			t.Errorf("%s %s as another key = %d, want 404", c.method, c.path, status)
+		}
+	}
+	if status, out := f.do(t, "GET", "/v1/snapshots/mine", ownerKey, ""); status != http.StatusOK {
+		t.Errorf("the saver lost sight of its own snapshot: %d %v", status, out["_raw"])
+	}
+	// Booting it must not hand what was captured in a private machine to the org.
+	for _, body := range []string{`{"snapshot":"mine"}`, `{"snapshot":"mine","visibility":"org"}`} {
+		if status, out := f.do(t, "POST", "/v1/sandboxes", ownerKey, body); status != http.StatusCreated {
+			t.Fatalf("owner boot %s: %d %v", body, status, out["_raw"])
+		}
+		f.node.mu.Lock()
+		sent := f.node.createBody
+		f.node.mu.Unlock()
+		if !strings.Contains(sent, `"visibility":"private"`) {
+			t.Errorf("boot %s reached the node as %s, want visibility private", body, sent)
 		}
 	}
 }

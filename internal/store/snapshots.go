@@ -105,6 +105,10 @@ type Snapshot struct {
 	SourceSandbox string `json:"source_sandbox"`
 	CreatedAt     int64  `json:"created_at"`
 	DeletedAt     int64  `json:"deleted_at,omitempty"`
+	// CreatedBy is the key that saved it; Visibility is "private" when its
+	// source was, and then only that key (and operators) may see or boot it.
+	CreatedBy  string `json:"created_by,omitempty"`
+	Visibility string `json:"visibility,omitempty"`
 }
 
 // Kind reports whether this snapshot carries guest memory or only a disk image.
@@ -161,10 +165,12 @@ func (s *Store) SaveSnapshot(ctx context.Context, snap *Snapshot) error {
 		snap.BuildID = SnapshotBuildID(snap.Version)
 		_, err = s.exec(ctx,
 			`INSERT INTO snapshots (id, org_id, name, version, build_id, runtime, template,
-			                        vcpu, mem_mb, source_sandbox, created_at, deleted_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+			                        vcpu, mem_mb, source_sandbox, created_at, deleted_at,
+			                        created_by, visibility)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
 			snap.ID, snap.OrgID, snap.Name, snap.Version, snap.BuildID, snap.Runtime,
-			snap.Template, snap.VCPU, snap.MemMB, snap.SourceSandbox, snap.CreatedAt)
+			snap.Template, snap.VCPU, snap.MemMB, snap.SourceSandbox, snap.CreatedAt,
+			snap.CreatedBy, snap.Visibility)
 		if err == nil {
 			return nil
 		}
@@ -208,6 +214,7 @@ func (s *Store) FirstSnapshotTemplate(ctx context.Context, orgID, name string) (
 const snapshotSelect = `
 	SELECT s.id, s.org_id, s.name, s.version, s.build_id, s.runtime, s.template,
 	       s.vcpu, s.mem_mb, s.source_sandbox, s.created_at, s.deleted_at, s.cpu_features,
+	       s.created_by, s.visibility,
 	       COALESCE(b.status, ''), COALESCE(b.total_size, 0), COALESCE(b.ready_at, 0)
 	  FROM snapshots s LEFT JOIN template_builds b ON b.build_id = s.build_id`
 
@@ -232,6 +239,7 @@ func scanSnapshot(r rowScanner) (SnapshotView, error) {
 	var features string
 	if err := r.Scan(&v.ID, &v.OrgID, &v.Name, &v.Version, &v.BuildID, &v.Runtime, &v.Template,
 		&v.VCPU, &v.MemMB, &v.SourceSandbox, &v.CreatedAt, &v.DeletedAt, &features,
+		&v.CreatedBy, &v.Visibility,
 		&v.Status, &v.Size, &v.ReadyAt); err != nil {
 		return v, err
 	}

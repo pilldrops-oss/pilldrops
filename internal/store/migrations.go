@@ -2258,4 +2258,20 @@ BEGIN SELECT RAISE(ABORT, 'sandboxes_state_known'); END`,
 			`ALTER TABLE private_connections ADD COLUMN IF NOT EXISTS dest TEXT NOT NULL DEFAULT ''`,
 		},
 	},
+	{
+		version: 80,
+		name:    "snapshot_owner",
+		// Who saved a snapshot, and whether its source was private: a snapshot
+		// of a private sandbox carries what that sandbox held (agent logins,
+		// keys), so it boots only for the key that saved it. Empty on older
+		// rows, which stay org-wide as they were.
+		sqlite: []string{
+			`ALTER TABLE snapshots ADD COLUMN created_by TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE snapshots ADD COLUMN visibility TEXT NOT NULL DEFAULT ''`,
+		},
+		postgres: []string{
+			`ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS created_by TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT ''`,
+		},
+	},
 }
