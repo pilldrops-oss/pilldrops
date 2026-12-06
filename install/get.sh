@@ -148,7 +148,13 @@ case "$runtime" in
     fi
     docker_capped || die "Docker's data directory is not on XFS with project quotas, so sandbox disks cannot be capped"
     # It holds every sandbox's files, so only root may read it; also fixes older installs.
-    [ ! -f /var/lib/pilldrops/docker.xfs ] || chmod 600 /var/lib/pilldrops/docker.xfs
+    if [ -f /var/lib/pilldrops/docker.xfs ]; then
+      chmod 600 /var/lib/pilldrops/docker.xfs
+      # Writes through the loop file count against the sandbox's memory limit, so with
+      # the default dirty limits a write of a few hundred MB gets the sandbox OOM-killed.
+      printf 'vm.dirty_background_bytes = 33554432\nvm.dirty_bytes = 134217728\n' > /etc/sysctl.d/60-pilldrops-docker.conf
+      sysctl -q -p /etc/sysctl.d/60-pilldrops-docker.conf
+    fi
     bash "$SRC/scripts/setup-docker-egress.sh" || die "Docker egress rules could not be applied"
     for u in sandboxd.service sandbox-egress-restore.service; do
       install -m 0644 "$SRC/packaging/$u" "/etc/systemd/system/$u"
