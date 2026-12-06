@@ -39,8 +39,12 @@ The API key is the member. Every sandbox records the key that created it
 hands over whoever is signed in inside it, so `share` removes
 `~/.claude/.credentials.json`, `~/.codex/auth.json` and
 `~/.local/share/opencode/auth.json`, and drops the per-sandbox env the
-dashboard stored on it, before anyone else can reach the machine. The response
-lists what it removed. A paused sandbox is woken to do it.
+dashboard stored on it, before anyone else can reach the machine. It also
+removes provider keys and git tokens from the sandbox's env (`ANTHROPIC_API_KEY`,
+`CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GITHUB_TOKEN` and the like). A
+microVM's env files are edited in place; a container boots again with those
+variables empty, so its processes restart (`"rebooted": true`). If a key is found and cannot be removed, the share is
+refused. The response lists what it removed. A paused sandbox is woken to do it.
 
 **Unshare restores nothing.** There is nowhere to restore from: the files are
 deleted, not stashed, and no copy of anyone's OAuth token is kept in the
