@@ -50,6 +50,10 @@ func (s *Server) resolveSnapshotCreate(w http.ResponseWriter, r *http.Request, b
 	if err == nil && store.ReservedSnapshotName(req.Snapshot) && !moving {
 		err = store.ErrSnapshotNotFound
 	}
+	// Someone else's private snapshot answers as one that does not exist.
+	if err == nil && !snapshotVisible(r, view) {
+		err = store.ErrSnapshotNotFound
+	}
 	if err != nil {
 		if errors.Is(err, store.ErrSnapshotNotFound) {
 			// One answer for "never existed", "still building" and "another
@@ -99,12 +103,18 @@ func (s *Server) resolveSnapshotCreate(w http.ResponseWriter, r *http.Request, b
 	// the machine rather than boot the template and run the start command.
 	// No runtime field: the node knows its own, and placement is what has to be
 	// pinned — handleCreate does that from View.Runtime.
-	out.Body = injectJSONFields(body, map[string]any{
+	fields := map[string]any{
 		"template":  store.SnapshotTemplateID(view.OrgID, view.Name),
 		"snapshot":  view.Name,
 		"vcpu":      view.VCPU,
 		"memory_mb": view.MemMB,
-	})
+	}
+	// Even over an explicit "org": only a share removes the logins captured
+	// inside, so the machine starts private and is shared through that.
+	if view.Visibility == sandbox.VisibilityPrivate {
+		fields["visibility"] = sandbox.VisibilityPrivate
+	}
+	out.Body = injectJSONFields(body, fields)
 	return out, true
 }
 

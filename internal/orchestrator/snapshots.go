@@ -16,6 +16,7 @@ import (
 
 	"github.com/pilldrops-oss/pilldrops/internal/artifact"
 	"github.com/pilldrops-oss/pilldrops/internal/cluster"
+	"github.com/pilldrops-oss/pilldrops/internal/sandbox"
 	"github.com/pilldrops-oss/pilldrops/internal/store"
 )
 
@@ -84,7 +85,9 @@ func (s *Server) handleSnapshotList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A move's capture is what the moved sandbox runs on: not the tenant's to see or delete.
-	list = slices.DeleteFunc(list, func(v store.SnapshotView) bool { return store.ReservedSnapshotName(v.Name) })
+	list = slices.DeleteFunc(list, func(v store.SnapshotView) bool {
+		return store.ReservedSnapshotName(v.Name) || !snapshotVisible(r, v)
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"snapshots": snapshotViews(list)})
 }
 
@@ -98,6 +101,7 @@ func (s *Server) handleSnapshotGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	versions = slices.DeleteFunc(versions, func(v store.SnapshotView) bool { return !snapshotVisible(r, v) })
 	if len(versions) == 0 || store.ReservedSnapshotName(r.PathValue("name")) {
 		writeErr(w, http.StatusNotFound, "no snapshot named "+r.PathValue("name"))
 		return
@@ -128,6 +132,16 @@ func (s *Server) handleSnapshotDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	if store.ReservedSnapshotName(name) {
+		writeErr(w, http.StatusNotFound, "no snapshot named "+name)
+		return
+	}
+	// A delete takes every version, so one saved privately by someone else stops it.
+	versions, err := st.SnapshotVersions(r.Context(), fastOrg(r), name)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if slices.ContainsFunc(versions, func(v store.SnapshotView) bool { return !snapshotVisible(r, v) }) {
 		writeErr(w, http.StatusNotFound, "no snapshot named "+name)
 		return
 	}
@@ -175,7 +189,7 @@ func (s *Server) handleSnapshotSave(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	// The capture reaches the node as the control plane, which the node does
 	// not scope to an org, so ownership is checked here or nowhere.
-	_, node, ok := s.movable(r, st, id)
+	src, node, ok := s.movable(r, st, id)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "sandbox not found")
 		return
@@ -203,8 +217,13 @@ func (s *Server) handleSnapshotSave(w http.ResponseWriter, r *http.Request) {
 
 	// The registry row goes first: it is what claims the version, and the build
 	// id is derived from that version so the two orderings cannot disagree.
+	// A private sandbox's capture holds what it held (logins, keys), so it stays private.
+	keyID, _ := callerKey(r.Context())
 	snap := store.Snapshot{OrgID: org, Name: name,
-		Runtime: node.Runtime, SourceSandbox: id, CreatedAt: now}
+		Runtime: node.Runtime, SourceSandbox: id, CreatedAt: now, CreatedBy: keyID}
+	if src.Visibility == sandbox.VisibilityPrivate {
+		snap.Visibility = sandbox.VisibilityPrivate
+	}
 	if err := st.SaveSnapshot(r.Context(), &snap); err != nil {
 		if errors.Is(err, store.ErrSnapshotName) {
 			writeErr(w, http.StatusBadRequest, err.Error())
@@ -460,4 +479,11 @@ func (s *Server) nodeSnapshotExportDelete(ctx context.Context, node *cluster.Nod
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// snapshotVisible applies the sandbox visibility rule to a snapshot: a
+// private one is its saver's and the operators'.
+func snapshotVisible(r *http.Request, v store.SnapshotView) bool {
+	keyID, role := callerKey(r.Context())
+	return sandbox.Visible("", v.Visibility, v.CreatedBy, keyID, role == "operator")
 }

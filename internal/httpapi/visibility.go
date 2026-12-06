@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,14 +24,16 @@ var agentCredentialFiles = []string{
 	"~/.local/share/opencode/auth.json",
 }
 
-// shareWipe removes the agent logins and the sandbox's stored env before the
-// sandbox becomes visible to the org, and records what it did in resp.
+// shareWipe removes the agent logins, the credentials in the sandbox's env and
+// its stored config before the sandbox becomes visible to the org, and records
+// what it did in resp. An error means a credential could not be removed, and
+// the share must not happen.
 //
 // A paused sandbox is woken by the exec (d.Exec resumes first), so the files
 // are gone before anyone else can look; only a sandbox that cannot run at all
 // records wipe_skipped, and the flip still happens — visibility is the row's
 // to decide, and refusing to share a broken sandbox helps nobody.
-func (s *Server) shareWipe(r *http.Request, id string, resp map[string]any) {
+func (s *Server) shareWipe(r *http.Request, id string, resp map[string]any) error {
 	res, err := s.d.Exec(r.Context(), id, rt.ExecSpec{
 		Cmd:     "rm -f " + strings.Join(agentCredentialFiles, " "),
 		Timeout: 30 * time.Second,
@@ -48,6 +51,21 @@ func (s *Server) shareWipe(r *http.Request, id string, resp map[string]any) {
 	if err := s.st.DeleteSandboxConfig(r.Context(), id); err != nil {
 		resp["config_wipe_error"] = err.Error()
 	}
+	// Keys passed at create live in the guest's env, where the files above are not.
+	found, rebooted, err := s.d.StripCredentials(r.Context(), id, sandbox.CredentialEnv)
+	if len(found) > 0 {
+		resp["env_removed"] = found
+	}
+	if rebooted {
+		resp["rebooted"] = true
+	}
+	if err != nil && len(found) > 0 {
+		return fmt.Errorf("not shared: %s could not be removed from it: %w", strings.Join(found, ", "), err)
+	}
+	if err != nil {
+		resp["env_wipe_skipped"] = err.Error()
+	}
+	return nil
 }
 
 // handleVisibility flips a sandbox between "org" and "private".
@@ -107,7 +125,10 @@ func (s *Server) handleVisibility(w http.ResponseWriter, r *http.Request) {
 	// wipe is one-way: there is nowhere to restore from on unshare.
 	switch {
 	case from == sandbox.VisibilityPrivate && want == sandbox.VisibilityOrg:
-		s.shareWipe(r, id, resp)
+		if err := s.shareWipe(r, id, resp); err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
 	case want == sandbox.VisibilityPrivate:
 		// Nothing is wiped going private, and nothing a previous share removed
 		// comes back. Re-sharing an already-shared sandbox says neither.
@@ -128,6 +149,7 @@ func (s *Server) handleVisibility(w http.ResponseWriter, r *http.Request) {
 	})
 	s.auditDetail(r, "sandbox.visibility", id, map[string]any{
 		"from": from, "to": want, "wiped": resp["wiped"], "wipe_skipped": resp["wipe_skipped"],
+		"env_removed": resp["env_removed"], "rebooted": resp["rebooted"],
 	})
 	writeJSON(w, http.StatusOK, resp)
 }

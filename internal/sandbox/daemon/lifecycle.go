@@ -207,12 +207,19 @@ func (d *Daemon) Resize(ctx context.Context, id string, to Size) error {
 	if err := d.Pause(ctx, id); err != nil {
 		return fmt.Errorf("pause before resize: %w", err)
 	}
-	_, err := d.resume(ctx, id, &to)
+	_, err := d.resume(ctx, id, &reboot{size: to})
 	return err
 }
 
-// resume is ResumeTimed, or with resize a cold boot at that size (see Resize).
-func (d *Daemon) resume(ctx context.Context, id string, resize *Size) (took time.Duration, err error) {
+// reboot is a resume that boots afresh over the sandbox's disk instead of
+// restoring its memory: at a new size, and with some env variables blanked.
+type reboot struct {
+	size     Size
+	blankEnv []string
+}
+
+// resume is ResumeTimed, or with rb a cold boot (see Resize and StripCredentials).
+func (d *Daemon) resume(ctx context.Context, id string, rb *reboot) (took time.Duration, err error) {
 	ctx, span := observability.StartInternal(ctx, "daemon.Resume", attribute.String("sandbox_id", id))
 	defer func() { observability.End(span, err) }()
 
@@ -227,7 +234,7 @@ func (d *Daemon) resume(ctx context.Context, id string, resize *Size) (took time
 	defer release()
 
 	d.mu.Lock()
-	if resize != nil && sb.State != StatePaused {
+	if rb != nil && sb.State != StatePaused {
 		d.mu.Unlock()
 		return 0, ErrResizeRaced
 	}
@@ -268,8 +275,8 @@ func (d *Daemon) resume(ctx context.Context, id string, resize *Size) (took time
 		memMiB = d.cfg.DefaultMem
 	}
 	storageMB := sb.StorageMB
-	if resize != nil {
-		vcpu, memMiB, storageMB = orKeep(resize.VCPU, vcpu), orKeep(resize.MemMiB, memMiB), orKeep(resize.StorageMB, storageMB)
+	if rb != nil {
+		vcpu, memMiB, storageMB = orKeep(rb.size.VCPU, vcpu), orKeep(rb.size.MemMiB, memMiB), orKeep(rb.size.StorageMB, storageMB)
 	}
 	d.mu.Unlock()
 
@@ -292,14 +299,19 @@ func (d *Daemon) resume(ctx context.Context, id string, resize *Size) (took time
 	boot := d.cfg.Runtime.Restore
 	var ident rt.Identity
 	identHash := ""
-	if resize != nil {
+	tmpl := rt.Template{Name: template, Image: image, Ports: ports}
+	if rb != nil {
 		boot = d.cfg.Runtime.(rt.Rebooter).Reboot
 		// The guest's identity was in the memory a reboot leaves behind.
 		ident, identHash = d.identityFor(id)
+		// Set empty rather than unset: a container's committed env would bring them back.
+		for _, k := range rb.blankEnv {
+			tmpl.Env = append(tmpl.Env, k+"=")
+		}
 	}
 	inst, err := boot(restoreCtx, snap, rt.BootSpec{
 		SandboxID: id,
-		Template:  rt.Template{Name: template, Image: image, Ports: ports},
+		Template:  tmpl,
 		VCPU:      vcpu, MemMiB: memMiB, StorageMB: storageMB,
 		Identity: ident,
 	})
@@ -323,7 +335,7 @@ func (d *Daemon) resume(ctx context.Context, id string, resize *Size) (took time
 	d.metrics.ResumeDuration.Observe(took)
 
 	d.mu.Lock()
-	if resize != nil {
+	if rb != nil {
 		// Close the old size's usage before the meter takes the new one.
 		sb.meter.sample(d.clock.Now())
 		sb.VCPU, sb.MemMiB, sb.StorageMB = vcpu, memMiB, storageMB
@@ -354,7 +366,7 @@ func (d *Daemon) resume(ctx context.Context, id string, resize *Size) (took time
 	// restore brought it back with the rest of the guest, so relaunching would
 	// leave two copies fighting over the port — the same guard RestoreCheckpoint
 	// makes on meta.Kind, which Restore has no meta to read.
-	if startCmd != "" && (resize != nil || !d.cfg.Runtime.Capabilities().MemoryRestore) {
+	if startCmd != "" && (rb != nil || !d.cfg.Runtime.Capabilities().MemoryRestore) {
 		if err := inst.StartServer(ctx, startCmd, startEnv); err != nil {
 			d.log().Warn("resume: app restart failed", "sandbox_id", id, "error", err)
 		}
