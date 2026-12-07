@@ -4,6 +4,7 @@ package vm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -153,14 +154,37 @@ func (m *Manager) FreezeVM(ctx context.Context, sandboxID string) error {
 
 const unfreezeTimeout = 10 * time.Second
 
+// adoptThawTimeout is how long adoption waits to thaw a VM. A capture the old
+// daemon gave up on keeps the VMM writing guest memory, and its API answers only
+// after that; an 8 GiB guest took longer than unfreezeTimeout, and the VM was removed.
+const adoptThawTimeout = 2 * time.Minute
+
 // unfreeze restarts a VM frozen for a capture. ctx may be the reason the capture
 // failed, and resuming on an expired one leaves the guest frozen: at shutdown the
 // next daemon then cannot adopt it and removes its disk.
 func unfreeze(ctx context.Context, machine FirecrackerMachine) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unfreezeTimeout)
-	defer cancel()
-	return machine.ResumeVM(ctx)
+	return unfreezeWithin(ctx, machine, unfreezeTimeout)
 }
+
+// unfreezeWithin retries a resume that timed out until timeout: the SDK gives
+// each request 500 ms, and a VMM still writing a snapshot answers none until done.
+func unfreezeWithin(ctx context.Context, machine FirecrackerMachine, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+	for {
+		err := machine.ResumeVM(ctx)
+		if err == nil || !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(unfreezeRetryInterval):
+		}
+	}
+}
+
+const unfreezeRetryInterval = 250 * time.Millisecond
 
 // ThawVM starts a frozen sandbox's vCPUs again.
 func (m *Manager) ThawVM(ctx context.Context, sandboxID string) error {

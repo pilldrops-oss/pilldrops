@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -124,4 +125,38 @@ type failDiffMachine struct {
 func (f *failDiffMachine) ChrootRoot() string { return "" }
 func (f *failDiffMachine) CreateDiffSnapshot(context.Context, string, string) error {
 	return errors.New("no space left on device")
+}
+
+// busyMachine times out its first busyFor resumes, as a VMM still writing a
+// snapshot the old daemon gave up on does, and counts every attempt.
+type busyMachine struct {
+	FirecrackerMachine
+	busyFor, calls int
+	err            error
+}
+
+func (b *busyMachine) ResumeVM(context.Context) error {
+	b.calls++
+	if b.calls <= b.busyFor {
+		return context.DeadlineExceeded
+	}
+	return b.err
+}
+
+// Adoption after a restart that cut a capture short: the VMM answers nothing
+// until the capture finishes, so one 500 ms try left the guest frozen, envd
+// silent, and the next daemon removed an 8 GiB sandbox it could have kept.
+func TestThawWaitsForABusyVMM(t *testing.T) {
+	mach := &busyMachine{busyFor: 3}
+	if err := unfreezeWithin(context.Background(), mach, 10*time.Second); err != nil {
+		t.Fatalf("thaw = %v after the VMM became free", err)
+	}
+	if mach.calls != 4 {
+		t.Errorf("resume tried %d times, want 4", mach.calls)
+	}
+
+	refused := &busyMachine{err: errors.New("vm is not paused")}
+	if err := unfreezeWithin(context.Background(), refused, 10*time.Second); err == nil || refused.calls != 1 {
+		t.Errorf("a refusal was retried (%d tries, err %v); only a busy VMM is worth waiting for", refused.calls, err)
+	}
 }
