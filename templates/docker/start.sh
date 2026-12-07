@@ -24,9 +24,12 @@ mkdir -p "$DATA_ROOT"
 # container start fails on "can't initialize iptables table `raw'". The flag
 # skips that rule. It costs nothing here: the only host that can reach the
 # bridge is this guest, which already has root.
+# DOCKER_INSECURE_NO_IPTABLES_RAW: the flag does not cover the loopback DROP
+# rule for ports published on 127.0.0.1 (`-p 127.0.0.1:...`, common in compose
+# files), which fails the same way; this skips every raw-table rule, same reason.
 # ponytail: dockerd logs to one file with no rotation. logrotate only if a
 # 20 GiB overlay actually fills; the images will get there first.
-dockerd --data-root "$DATA_ROOT" --iptables=true --allow-direct-routing \
+DOCKER_INSECURE_NO_IPTABLES_RAW=1 dockerd --data-root "$DATA_ROOT" --iptables=true --allow-direct-routing \
     >/var/log/dockerd.log 2>&1 &
 
 # Hold start.sh open until the socket answers, so anything waiting on this
