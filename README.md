@@ -9,6 +9,9 @@ AI-generated code, host an app on a preview URL, give a coding agent a real
 computer, then pause it, copy it, roll it back or throw it away. It runs on
 your own hardware, from one laptop to a fleet.
 
+Don't want to run servers? The hosted version is at
+[pilldrops.com](https://pilldrops.com).
+
 ```python
 from pilldrops import Sandbox
 
