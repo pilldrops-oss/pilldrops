@@ -167,11 +167,12 @@ func wantsWorkstation(body []byte) bool {
 // decide and the caller falls back to Postgres; release=nil with ok=true is a
 // refusal.
 func (s *Server) admitRedis(r *http.Request, st *store.Store, org, slot string, cap int) (release func(), ok bool) {
+	countedAt := time.Now()
 	live, err := st.CountLiveForOrg(r.Context(), org)
 	if err != nil {
 		return nil, false
 	}
-	admitted, err := s.admit.Reserve(r.Context(), org, slot, live, cap, time.Now())
+	admitted, err := s.admit.Reserve(r.Context(), org, slot, live, cap, countedAt, time.Now())
 	if err != nil {
 		s.log().WarnContext(r.Context(), "redis admission unavailable; using Postgres",
 			"component", "admission", "org", org, "err", err)
