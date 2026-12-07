@@ -191,10 +191,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSONErr(w, http.StatusConflict, "private_routes_unsupported", "no online node can carry subnet or DNS grants")
 		return
 	}
-	memMB := req.MemoryMB
-	if memMB <= 0 {
-		memMB = 1024 // conservative estimate when the caller omits size
-	}
+	memMB := createMemMB(req.MemoryMB, req.Template)
 	runtime := wantRuntime(req.Runtime, req.Isolation)
 	// A template pinned to one runtime overrides; a conflicting explicit pin is a 400.
 	if tr := templateRuntime(req.Template); tr != "" {
@@ -551,6 +548,19 @@ func platformPortIn(req sandbox.Spec) (int, bool) {
 // maxCreateTries bounds how many nodes one create is offered to when each
 // refuses as busy, so a saturated fleet answers in a few hops, not N.
 const maxCreateTries = 3
+
+// createMemMB is the memory a create holds on its node until the node reports
+// the sandbox: the requested size, else the template's own default (what the
+// node will boot), else a conservative 1024 for an image the catalog does not know.
+func createMemMB(requested int, template string) int {
+	if requested > 0 {
+		return requested
+	}
+	if t, ok := templates.Resolve(template); ok && t.MemoryMB > 0 {
+		return t.MemoryMB
+	}
+	return 1024
+}
 
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	// Fast path: answer from the shared store rather than round-trip through the nodes.

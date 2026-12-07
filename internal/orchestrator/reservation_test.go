@@ -28,3 +28,22 @@ func TestReservationPreventsDoubleSchedule(t *testing.T) {
 		t.Fatal("after Release, node-a should fit again")
 	}
 }
+
+// A create without a size holds what its template boots with, not a flat
+// 1024 MB that would halve how many small sandboxes a burst can place.
+func TestCreateHoldsTheTemplateMemory(t *testing.T) {
+	cases := []struct {
+		requested int
+		template  string
+		want      int
+	}{
+		{0, "base", 512},
+		{2048, "base", 2048},
+		{0, "no-such-template", 1024},
+	}
+	for _, c := range cases {
+		if got := createMemMB(c.requested, c.template); got != c.want {
+			t.Errorf("createMemMB(%d, %q) = %d, want %d", c.requested, c.template, got, c.want)
+		}
+	}
+}
