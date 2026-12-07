@@ -293,6 +293,11 @@ func (d *Daemon) adoptRunning(ctx context.Context, r PersistedSandbox, inst rt.I
 
 // Shutdown pauses every running sandbox so the next Start can restore it, then
 // stops the reconciler. Instances that cannot be paused are stopped anyway.
+// ShutdownBudget is the time a stopping node gives Shutdown to pause its
+// sandboxes: under systemd's default 90 s stop timeout, and enough to write an
+// 8 GiB guest's memory, which a 10 s budget cut off and the restart lost.
+const ShutdownBudget = 80 * time.Second
+
 func (d *Daemon) Shutdown(ctx context.Context) {
 	// A revive holds its sandbox's op lock for up to reviveTimeout; the pauses
 	// below must not queue behind it.

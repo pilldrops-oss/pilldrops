@@ -122,7 +122,7 @@ func (m *Manager) AdoptOwned(owner string) (*Sandbox, bool) {
 		client: firecracker.NewClient(filepath.Join(root, "run", rec.VMID+".sock"), quietLogrus(), false),
 	}
 	// A daemon that stopped mid-capture left the guest frozen, and a frozen guest cannot answer envd.
-	if err := unfreeze(context.Background(), machine); err != nil {
+	if err := unfreezeWithin(context.Background(), machine, adoptThawTimeout); err != nil {
 		m.log.Warn("adopt_thaw_failed", zap.String("vm_id", rec.VMID), zap.Error(err))
 	}
 

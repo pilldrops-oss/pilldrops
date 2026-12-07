@@ -41,7 +41,8 @@ LimitNOFILE=65536
 # created sandboxes get non-root VMM ownership.
 User=root
 KillMode=mixed
-TimeoutStopSec=30
+# Above daemon.ShutdownBudget (80 s), the time a stop gets to pause sandboxes to disk.
+TimeoutStopSec=90
 
 # ── Resource + privilege ceiling on the DAEMON ───────────────────────────────
 # Read the scope before tuning these: they bound sandboxd and its helper

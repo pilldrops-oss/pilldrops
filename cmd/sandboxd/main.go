@@ -279,7 +279,9 @@ func run() error {
 	defer cancel()
 	_ = srv.Shutdown(ctx)
 	// Pause running sandboxes so the next boot restores them.
-	d.Shutdown(ctx)
+	pauseCtx, cancelPause := context.WithTimeout(context.Background(), daemon.ShutdownBudget)
+	defer cancelPause()
+	d.Shutdown(pauseCtx)
 	return exitErr
 }
 
