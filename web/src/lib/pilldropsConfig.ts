@@ -116,6 +116,8 @@ export interface MergedLaunchFields {
   start?: string
   setup?: string
   port?: number
+  /** Env var names the repo declares; the form prompts for their values. */
+  env?: string[]
   /** Which side supplied each defined field; absent when neither did. */
   source: Partial<Record<'templateId' | 'start' | 'setup' | 'port', 'pilldrops.json' | 'detection'>>
 }
@@ -152,6 +154,8 @@ export function mergeConfigOverDetection(
     out.port = port
     out.source.port = config?.port !== undefined ? 'pilldrops.json' : 'detection'
   }
+
+  if (config?.env?.length) out.env = config.env
 
   return out
 }

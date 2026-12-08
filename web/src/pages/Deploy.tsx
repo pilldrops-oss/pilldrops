@@ -417,6 +417,18 @@ export default function Deploy() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [merged, cfg.tpl, pilldropsConfig])
 
+  // Env var names the repo declares (pilldrops.json) become prompted fields.
+  useEffect(() => {
+    cfg.setDeclaredExtra(
+      (merged.env ?? []).map(name => ({
+        name,
+        required: true,
+        secret: /key|token|secret|password/i.test(name),
+      })),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [merged.env])
+
   function acceptDetection() {
     const wantId = merged.templateId
     if (!wantId) return
@@ -834,7 +846,7 @@ export default function Deploy() {
         </span>
         <h3>Deploy a public GitHub repo</h3>
         <p>
-          Paste a repo URL — the sandbox clones it at boot (into <code>app/</code>) and your start
+          Paste a repo URL — the sandbox clones it at boot (into <code>{CLONE_DIR}/</code>) and your start
           command runs inside it. Detection reads the repo's manifests and pre-fills the rest.
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
@@ -1083,16 +1095,16 @@ export default function Deploy() {
                 )}
 
                 {cfg.kind !== 'service' && (
-                  <details className="dep-sec" open={!!tpl.env?.length}>
+                  <details className="dep-sec" open={!!cfg.declared.length}>
                     <summary className="dep-sec-sum">
                       Environment variables{' '}
                       <span className="lm-opt-note">
-                        {tpl.env?.length ? 'declared by this template + your own' : 'optional — NAME=VALUE pairs'}
+                        {cfg.declared.length ? 'declared by this template + your own' : 'optional — NAME=VALUE pairs'}
                       </span>
                     </summary>
                     <div className="dep-sec-body">
                       <EnvEditor
-                        declared={tpl.env ?? []}
+                        declared={cfg.declared}
                         values={cfg.declaredEnv}
                         onDeclaredChange={cfg.setDeclaredEnvVar}
                         custom={cfg.customEnv}
