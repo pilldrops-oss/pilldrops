@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 
-import type { Template, Plan, LimitsInfo } from '../../types'
+import type { Template, TemplateEnv, Plan, LimitsInfo } from '../../types'
 import { absolutePreviewUrl, getLimits } from '../../api'
 
 import { type LifetimeKey } from '../../lib/lifetime'
@@ -36,6 +36,9 @@ export interface LaunchConfig {
 
   declaredEnv: Record<string, string>
   setDeclaredEnvVar: (name: string, value: string) => void
+  /** Template env plus any a cloned repo declares (pilldrops.json); what the env editor prompts for. */
+  declared: TemplateEnv[]
+  setDeclaredExtra: (env: TemplateEnv[]) => void
   customEnv: CustomEnv[]
   setCustomEnv: (rows: CustomEnv[]) => void
   secretRefs: string[]
@@ -70,6 +73,7 @@ export function useLaunchConfig(): LaunchConfig {
   const [lifetime, setLifetime] = useState<LifetimeKey>('idle')
   const [setup, setSetup] = useState('')
   const [declaredEnv, setDeclaredEnv] = useState<Record<string, string>>({})
+  const [declaredExtra, setDeclaredExtra] = useState<TemplateEnv[]>([])
   const [customEnv, setCustomEnv] = useState<CustomEnv[]>([])
   const [secretRefs, setSecretRefs] = useState<string[]>([])
 
@@ -117,9 +121,14 @@ export function useLaunchConfig(): LaunchConfig {
     setTpl(null)
   }
 
+  const declared = useMemo<TemplateEnv[]>(() => {
+    const names = new Set((tpl?.env ?? []).map(e => e.name))
+    return [...(tpl?.env ?? []), ...declaredExtra.filter(e => !names.has(e.name))]
+  }, [tpl, declaredExtra])
+
   const envList = useMemo<string[]>(
-    () => buildEnvList(tpl?.env ?? [], declaredEnv, customEnv),
-    [tpl, declaredEnv, customEnv],
+    () => buildEnvList(declared, declaredEnv, customEnv),
+    [declared, declaredEnv, customEnv],
   )
 
   const kind: Kind = tpl ? kindOf(tpl) : 'web'
@@ -160,6 +169,8 @@ export function useLaunchConfig(): LaunchConfig {
     setSetup,
     declaredEnv,
     setDeclaredEnvVar: (name, value) => setDeclaredEnv(prev => ({ ...prev, [name]: value })),
+    declared,
+    setDeclaredExtra,
     customEnv,
     setCustomEnv,
     secretRefs,

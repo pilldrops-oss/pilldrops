@@ -33,4 +33,14 @@ describe('mergeConfigOverDetection', () => {
     expect(m.start).toBe('go run .')
     expect(m.source.start).toBe('pilldrops.json')
   })
+
+  it('carries the env var names the repo declares', () => {
+    const m = mergeConfigOverDetection({ version: 1, env: ['ANTHROPIC_API_KEY'] }, null)
+    expect(m.env).toEqual(['ANTHROPIC_API_KEY'])
+  })
+
+  it('leaves env undefined when the repo declares none', () => {
+    const m = mergeConfigOverDetection({ version: 1, start: 'go run .' }, null)
+    expect(m.env).toBeUndefined()
+  })
 })
