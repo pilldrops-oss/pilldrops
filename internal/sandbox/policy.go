@@ -74,7 +74,11 @@ func Resolve(s Spec, tmpl TemplateDefaults, plan Limits, fleet Fleet, orgEgress 
 		out.TemplateID = tmpl.ID
 	}
 
-	out.VCPU, out.MemMiB, out.StorageMB = resources(s, tmpl, plan)
+	vcpu, memMB, storageMB, err := resources(s, tmpl, plan)
+	if err != nil {
+		return Resolved{}, err
+	}
+	out.VCPU, out.MemMiB, out.StorageMB = vcpu, memMB, storageMB
 
 	ttl, err := lifetime(s, plan, fleet)
 	if err != nil {
@@ -109,8 +113,20 @@ func egressPolicy(s Spec, tmpl TemplateDefaults, orgEgress *egress.Rules) (*egre
 	return out, out.Advisories(), nil
 }
 
-// resources picks and clamps vCPU, memory and disk.
-func resources(s Spec, tmpl TemplateDefaults, plan Limits) (vcpu, memMB, storageMB int) {
+// resources picks vCPU, memory and disk. An explicit request above the plan's
+// ceiling is rejected rather than silently clamped, so the caller learns their
+// sandbox is undersized at create instead of failing later for lack of room.
+// Template defaults and the floor are still clamped.
+func resources(s Spec, tmpl TemplateDefaults, plan Limits) (vcpu, memMB, storageMB int, err error) {
+	switch {
+	case plan.MaxVCPU > 0 && s.VCPU > plan.MaxVCPU:
+		return 0, 0, 0, invalid("requested %d vCPU, but this plan allows at most %d — use a larger plan", s.VCPU, plan.MaxVCPU)
+	case plan.MaxMemMB > 0 && s.MemoryMB > plan.MaxMemMB:
+		return 0, 0, 0, invalid("requested %d MB of memory, but this plan allows at most %d MB — use a larger plan", s.MemoryMB, plan.MaxMemMB)
+	case plan.MaxStorageMB > 0 && s.StorageMB > plan.MaxStorageMB:
+		return 0, 0, 0, invalid("requested %d MB of storage, but this plan allows at most %d MB — use a larger plan", s.StorageMB, plan.MaxStorageMB)
+	}
+
 	vcpu, memMB, storageMB = s.VCPU, s.MemoryMB, s.StorageMB
 	if vcpu <= 0 {
 		vcpu = tmpl.CPU
@@ -131,7 +147,8 @@ func resources(s Spec, tmpl TemplateDefaults, plan Limits) (vcpu, memMB, storage
 	}
 	return clamp(vcpu, minVCPU, plan.MaxVCPU),
 		clamp(memMB, minMemMB, plan.MaxMemMB),
-		clamp(storageMB, minStorageMB, plan.MaxStorageMB)
+		clamp(storageMB, minStorageMB, plan.MaxStorageMB),
+		nil
 }
 
 // lifetime decides the hard TTL.

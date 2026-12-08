@@ -130,10 +130,9 @@ func TestCreateResourceSelection(t *testing.T) {
 		t.Fatalf("default vcpu = %v, want 1 (base template)", m2["vcpu"])
 	}
 
-	_, out3 := do(t, "POST", srv.URL+"/v1/sandboxes", key, `{"template":"base","vcpu":9999}`)
-	id3, _ := out3["id"].(string)
-	m3 := sandboxMetric(t, srv.URL, key, id3)
-	if v, _ := m3["vcpu"].(float64); v != 16 {
-		t.Fatalf("clamped vcpu = %v, want 16", m3["vcpu"])
+	// An explicit request over the plan ceiling is now rejected, not clamped.
+	st3, _ := do(t, "POST", srv.URL+"/v1/sandboxes", key, `{"template":"base","vcpu":9999}`)
+	if st3 != 400 {
+		t.Fatalf("over-plan vcpu: status = %d, want 400", st3)
 	}
 }

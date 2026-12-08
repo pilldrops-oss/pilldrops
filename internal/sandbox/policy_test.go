@@ -16,15 +16,27 @@ var proPlan = Limits{
 	MaxConcurrent: 20, MaxWorkstations: 1, SessionTTLHrs: 24, Persistent: true,
 }
 
-func TestResourcesClampToThePlanCeiling(t *testing.T) {
-	got, err := Resolve(
+func TestResourcesRejectAnExplicitRequestOverThePlanCeiling(t *testing.T) {
+	_, err := Resolve(
 		Spec{Template: "python-3.11", VCPU: 64, MemoryMB: 999999, StorageMB: 999999},
 		TemplateDefaults{ID: "code-interpreter"}, freePlan, Fleet{}, nil)
+	var invalidErr *InvalidError
+	if !errors.As(err, &invalidErr) {
+		t.Fatalf("want an InvalidError for an over-plan request, got %v", err)
+	}
+}
+
+func TestResourcesClampTemplateDefaultsWithoutRejecting(t *testing.T) {
+	// A template bigger than the plan still launches, clamped — only an explicit
+	// caller request over the ceiling is rejected.
+	got, err := Resolve(Spec{Template: "big"},
+		TemplateDefaults{ID: "big", CPU: 64, MemoryMB: 999999, StorageMB: 999999},
+		freePlan, Fleet{}, nil)
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
 	if got.VCPU != freePlan.MaxVCPU || got.MemMiB != freePlan.MaxMemMB || got.StorageMB != freePlan.MaxStorageMB {
-		t.Errorf("got %d vcpu / %d MB / %d MB, want the free plan's ceiling %d/%d/%d",
+		t.Errorf("got %d/%d/%d, want clamped to the free ceiling %d/%d/%d",
 			got.VCPU, got.MemMiB, got.StorageMB,
 			freePlan.MaxVCPU, freePlan.MaxMemMB, freePlan.MaxStorageMB)
 	}
