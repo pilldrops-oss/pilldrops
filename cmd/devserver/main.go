@@ -2741,10 +2741,7 @@ func main() {
 	// orchestrator's store is the persistence.
 	r.Post("/waitlist", newWaitlistHandler(orchURL, orchKey, os.Getenv("FEEDBACK_WEBHOOK_URL")))
 
-	// Console shell and assets, scoped so /dashboard/api/* below does not
-	// collide with a wildcard.
-	r.Handle("/dashboard", uiMux)
-	r.Handle("/dashboard/assets/*", uiMux)
+	mountConsole(r, uiMux)
 	// The webui's key-to-cookie login must be mounted explicitly or it 404s.
 	r.Handle("/dashboard/login", uiMux)
 
@@ -3416,4 +3413,12 @@ function cc(b){var t=b.parentElement.textContent.replace('Copy','').trim();navig
 		baseURL,        // dashboard
 		baseURL, sb.ID, // JS vars
 	)
+}
+
+// mountConsole serves the console shell and assets, scoped so /dashboard/api/*
+// does not collide with a wildcard. Without /dashboard/ a trailing slash 404s.
+func mountConsole(r chi.Router, uiMux http.Handler) {
+	r.Handle("/dashboard", uiMux)
+	r.Handle("/dashboard/", uiMux)
+	r.Handle("/dashboard/assets/*", uiMux)
 }
