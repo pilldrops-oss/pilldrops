@@ -1941,7 +1941,7 @@ func registerSandboxActionRoutes(r chi.Router, mgr *DevManager, ownerID func(*ht
 		}
 		decodeJSONBody(r, &body)
 		if body.Cmd == "" {
-			http.Error(w, `{"error":"cmd required"}`, http.StatusBadRequest)
+			http.Error(w, `{"error":"cmd required: send {\"cmd\": \"<shell command>\"}"}`, http.StatusBadRequest)
 			return
 		}
 		timeout := time.Duration(body.Timeout) * time.Second
