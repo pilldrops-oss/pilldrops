@@ -891,7 +891,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Cmd == "" {
-		writeErr(w, http.StatusBadRequest, "cmd required")
+		writeErr(w, http.StatusBadRequest, `cmd required: send {"cmd": "<shell command>"}`)
 		return
 	}
 	stdin, ok := decodeExecStdin(w, body.Stdin)
@@ -952,7 +952,7 @@ func (s *Server) handleExecStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Cmd == "" {
-		writeErr(w, http.StatusBadRequest, "cmd required")
+		writeErr(w, http.StatusBadRequest, `cmd required: send {"cmd": "<shell command>"}`)
 		return
 	}
 	stdin, ok := decodeExecStdin(w, body.Stdin)
@@ -1034,7 +1034,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Cmd == "" {
-		writeErr(w, http.StatusBadRequest, "cmd required")
+		writeErr(w, http.StatusBadRequest, `cmd required: send {"cmd": "<shell command>"}`)
 		return
 	}
 	port := body.Port
