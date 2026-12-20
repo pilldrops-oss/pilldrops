@@ -240,7 +240,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	// placement stays unfiltered and the node answers 501 as it does today.
 	// Carry a tri-state through the heartbeat if that case starts mattering.
 	place := cluster.Request{VCPU: req.VCPU, MemMB: memMB, Zone: req.Zone, Runtime: runtime, Template: canonTemplate,
-		Avoid: []string{move.from}, PrivateAccess: wantTargets, PrivateRoutes: wantRoutes}
+		Avoid: []string{move.from}, PrivateAccess: wantTargets, PrivateRoutes: wantRoutes, Paid: s.paidOrg(r.Context(), fastOrg(r))}
 	if fromSnapshot == nil {
 		place.NoBuild = s.noReadyBuild(r.Context(), canonTemplate)
 	}

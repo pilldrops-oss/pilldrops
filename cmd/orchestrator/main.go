@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -34,6 +35,7 @@ import (
 	"github.com/pilldrops-oss/pilldrops/internal/observability"
 
 	"github.com/pilldrops-oss/pilldrops/internal/artifact"
+	"github.com/pilldrops-oss/pilldrops/internal/cluster"
 	"github.com/pilldrops-oss/pilldrops/internal/config"
 	"github.com/pilldrops-oss/pilldrops/internal/orchestrator"
 	"github.com/pilldrops-oss/pilldrops/internal/proxy"
@@ -91,6 +93,15 @@ func run(ctx context.Context, stop func()) error {
 			"shared route table and would otherwise know no sandbox at all")
 	}
 
+	for pool, name := range map[string]string{"": "SCHED_OVERCOMMIT", cluster.PoolFree: "SCHED_OVERCOMMIT_FREE", cluster.PoolPaid: "SCHED_OVERCOMMIT_PAID"} {
+		if v := os.Getenv(name); v != "" {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || f <= 0 {
+				return fmt.Errorf("%s=%q: want a positive number", name, v)
+			}
+			cluster.SetOvercommit(pool, f)
+		}
+	}
 	srv := orchestrator.NewServer(os.Getenv("ORCHESTRATOR_API_KEY"), os.Getenv("ORCHESTRATOR_TOKEN"))
 	// Opened in the background so a slow DB never blocks /health at boot; until
 	// it connects, admin handlers fall back to the node proxy.

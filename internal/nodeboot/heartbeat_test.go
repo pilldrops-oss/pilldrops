@@ -96,6 +96,7 @@ func TestParseLabels(t *testing.T) {
 		{"a=1", map[string]string{"a": "1"}},
 		{"a=1, b = 2 ,broken,=x", map[string]string{"a": "1", "b": "2"}},
 		{",,", nil},
+		{"class=std,pool=paid", map[string]string{"class": "std", "pool": "paid"}},
 	}
 	for _, tc := range cases {
 		if got := parseLabels(tc.in); !reflect.DeepEqual(got, tc.want) {

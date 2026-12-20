@@ -135,7 +135,38 @@ type Request struct {
 	// restore; this is what makes the refusal rare rather than routine, and it
 	// is a subset test, not equality: poorer-to-richer is fine.
 	CPUFeatures []string
+	// Paid places a paying org's sandbox: paid-pool nodes first, then
+	// unlabelled ones, then the free pool. A free org never reaches the paid pool.
+	Paid bool
 }
+
+// Pool labels, set on a node with NODE_LABELS=pool=free or pool=paid. Any other
+// value, or none, is unlabelled and serves both tiers.
+const (
+	PoolFree = "free"
+	PoolPaid = "paid"
+)
+
+// Pool is the node's pool label, "" when unlabelled.
+func (n *Node) Pool() string {
+	if p := n.Labels["pool"]; p == PoolFree || p == PoolPaid {
+		return p
+	}
+	return ""
+}
+
+// overcommit bounds committed RAM to a multiple of physical, per pool. Set once
+// at startup with SetOvercommit, before any placement.
+var overcommit = map[string]float64{"": 2.0, PoolFree: 2.0, PoolPaid: 2.0}
+
+// SetOvercommit sets a pool's RAM overcommit ceiling; values <= 0 are ignored.
+func SetOvercommit(pool string, f float64) {
+	if f > 0 {
+		overcommit[pool] = f
+	}
+}
+
+func (n *Node) overcommitCap() float64 { return overcommit[n.Pool()] }
 
 // providesCPU reports whether this node's CPU provides every feature in want.
 //
@@ -194,12 +225,8 @@ func (n *Node) canBoot(req Request) bool {
 // standardRequest is the reference footprint for status and headroom math.
 var standardRequest = Request{VCPU: 1, MemMB: 1024}
 
-const (
-	// FitMarginMB is headroom for host processes, the pool and lazy guest growth.
-	FitMarginMB = 512
-	// overcommitCap bounds committed RAM to this multiple of physical.
-	overcommitCap = 2.0
-)
+// FitMarginMB is headroom for host processes, the pool and lazy guest growth.
+const FitMarginMB = 512
 
 // Healthy reports whether a node has heartbeat within ttl.
 func (n *Node) Healthy(now time.Time, ttl time.Duration) bool {
@@ -235,7 +262,7 @@ func (n *Node) fits(req Request) bool {
 	}
 	if n.Cap.MemTotalMB > 0 {
 		committed := float64(n.Cap.MemCommittedMB+req.MemMB) / float64(n.Cap.MemTotalMB)
-		if committed > overcommitCap {
+		if committed > n.overcommitCap() {
 			return false
 		}
 	}
@@ -246,9 +273,30 @@ func (n *Node) fits(req Request) bool {
 // fits, ties to lower load. Preference order is template held locally, then
 // in-zone, then fit, because a fetch costs seconds on the create path while a
 // worse fit costs megabytes. A create with no runtime pin goes to a
-// firecracker node when one fits, docker being the weaker isolation. Returns
-// nil if nothing fits.
+// firecracker node when one fits, docker being the weaker isolation. Pools come
+// before all of that: a node outside the request's pools is never a candidate,
+// and an earlier pool wins over a better fit in a later one. Returns nil if
+// nothing fits.
 func Pick(nodes []*Node, req Request, now time.Time, ttl time.Duration) *Node {
+	pools := []string{PoolFree, ""}
+	if req.Paid {
+		pools = []string{PoolPaid, "", PoolFree}
+	}
+	for _, pool := range pools {
+		in := make([]*Node, 0, len(nodes))
+		for _, n := range nodes {
+			if n.Pool() == pool {
+				in = append(in, n)
+			}
+		}
+		if n := pickRuntime(in, req, now, ttl); n != nil {
+			return n
+		}
+	}
+	return nil
+}
+
+func pickRuntime(nodes []*Node, req Request, now time.Time, ttl time.Duration) *Node {
 	if req.Runtime == "" {
 		vm := req
 		vm.Runtime = "firecracker"
@@ -366,7 +414,7 @@ func (n *Node) StandardFits(now time.Time, ttl time.Duration) int {
 	}
 	byCommit := byAvail
 	if n.Cap.MemTotalMB > 0 {
-		ceiling := int(overcommitCap * float64(n.Cap.MemTotalMB))
+		ceiling := int(n.overcommitCap() * float64(n.Cap.MemTotalMB))
 		byCommit = (ceiling - n.Cap.MemCommittedMB) / step
 		if byCommit < 0 {
 			byCommit = 0
@@ -385,7 +433,7 @@ func (n *Node) StandardCapacity() int {
 	if byTotal < 0 {
 		byTotal = 0
 	}
-	ceiling := int(overcommitCap*float64(n.Cap.MemTotalMB)) / step
+	ceiling := int(n.overcommitCap()*float64(n.Cap.MemTotalMB)) / step
 	if ceiling < byTotal {
 		return ceiling
 	}

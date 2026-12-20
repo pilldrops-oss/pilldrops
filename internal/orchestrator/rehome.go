@@ -59,7 +59,7 @@ func (s *Server) rehome(w http.ResponseWriter, r *http.Request, rec store.Sandbo
 	defer cancel()
 
 	place := cluster.Request{VCPU: rec.VCPU, MemMB: rec.MemMiB, Template: rec.Template, PrivateAccess: hasPrivateTargets(rec.Private),
-		PrivateRoutes: hasPrivateRoutes(rec.PrivateRoutes)}
+		PrivateRoutes: hasPrivateRoutes(rec.PrivateRoutes), Paid: s.paidOrg(ctx, rec.OrgID)}
 	var lastErr error
 	for tries := 0; tries < maxCreateTries; tries++ {
 		node := s.reg.PickAndReserve(place, s.now(), cluster.NodeTTL)

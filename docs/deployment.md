@@ -547,6 +547,7 @@ Skipping it re-grants targets revoked during the rollback and drops ones added.
 | `ORCHESTRATOR_ARTIFACT_DIRECT_SECONDS` | no | default `900`. A node's artifact read is answered with a redirect to a presigned bucket URL valid this long, so the bytes go bucket → node. `0` proxies them through this process (gzipped). Only takes effect with a bucket, and nodes must be able to reach its endpoint |
 | `PREVIEW_CACHE_MS` | no | default `0`. How long a replica caches the preview gate's store reads. `0` means making a sandbox private, or destroying it, retracts its preview links on the very next request; a positive value trades that retraction latency for fewer database reads under preview load |
 | `PORT` | no | default `9090` |
+| `SCHED_OVERCOMMIT_PAID` · `SCHED_OVERCOMMIT_FREE` · `SCHED_OVERCOMMIT` | no | RAM overcommit ceiling for paid-pool, free-pool and unlabelled nodes; each defaults to `2.0`. See *Free and paid pools* |
 
 ### Node (`cmd/sandboxd-fleet`)
 
@@ -569,6 +570,7 @@ Skipping it re-grants targets revoked during the rollback and drops ones added.
 | `SANDBOXD_LAZY_MEMORY` | no | default on (`0` off). A sandbox restored from its archive on another node boots **before its memory is downloaded**: pages are fetched from the bucket as the guest touches them and the rest prefetched. Needs Firecracker `v1.17` or later on a 6.x+ host kernel (see the pin table). *When a node dies* describes the one window it adds |
 | `SANDBOXD_DOCKERD_PIDFILE` | Docker nodes with a non-default dockerd | default `/var/run/docker.pid`. dockerd's start time, read from its pidfile, is how a sandbox container stopped by a dockerd restart is told from one that crashed. Set it for a rootless (`$XDG_RUNTIME_DIR/docker.pid`), snap or custom-`--pidfile` dockerd. Setting it always wins. Unset, a docker endpoint that is not a local socket (a remote `DOCKER_HOST` or docker context) is never read locally. With no readable pidfile, or a remote endpoint, the node warns at startup and starts every stopped sandbox container again; a crash is still destroyed when its container will not stay up |
 | `SANDBOXD_CAPACITY_CPU_CORES` · `SANDBOXD_CAPACITY_MEM_MB` | when nodes share a host | caps the cores and memory (MB) this node reports in its heartbeat: it sends the smaller of the host value and the cap for `cpu_cores`, and for `mem_total_mb` and `mem_available_mb`. Without them every node on a host reports the whole host and the scheduler overbooks it. Give each node its share. Unset or `0` reports the whole host; an invalid value is ignored with a warning |
+| `NODE_LABELS` | no | `k=v,k=v` labels sent in the heartbeat. `pool=free` or `pool=paid` puts the node in a placement pool (see *Free and paid pools*); any other `pool` value, or none, leaves it unlabelled |
 
 > **Nothing configures the node's TLS certificate.** It is generated on first
 > boot into `SANDBOXD_DATA` as `node-tls.crt` / `node-tls.key` and advertised in
@@ -581,6 +583,20 @@ Skipping it re-grants targets revoked during the rollback and drops ones added.
 > tier that does not, which presents as previews working through one path and
 > 404ing through another. This is a wart, recorded here because it will bite
 > before it gets fixed.
+
+### Free and paid pools
+
+Label a node `NODE_LABELS=pool=paid` or `NODE_LABELS=pool=free` (keep any other labels, comma separated) and restart its unit; the next heartbeat carries it and `GET /v1/nodes` shows it under `labels`. Placement then follows the org's plan:
+
+- **Paid orgs** (every plan except Pay as you go, including retired Personal and Enterprise, and operator calls): the paid pool first, then unlabelled nodes, then the free pool. A paying customer borrows free capacity rather than wait.
+- **Pay as you go orgs:** the free pool, then unlabelled nodes. Never the paid pool; when nothing fits they get the usual capacity-full answer.
+- **An org whose plan cannot be read** places as Pay as you go, so a database fault never hands out paid capacity.
+- The pool comes before everything else the scheduler weighs (held template, zone, fit, runtime): a node in an earlier pool wins over a better fit in a later one.
+- **A fleet with no labels places exactly as before.**
+
+Each pool has its own RAM overcommit ceiling on the control plane: `SCHED_OVERCOMMIT_PAID`, `SCHED_OVERCOMMIT_FREE` and `SCHED_OVERCOMMIT` (unlabelled nodes). All default to `2.0`, the old fixed value; a looser paid pool might use `1.25`. A value that is not a positive number stops the orchestrator at boot.
+
+Covered placements: create (including moves and drains, which go through create), rehoming a paused sandbox whose node is gone, and volume creation. A fork lands on its parent's node and a resume on the sandbox's own node, so neither chooses a pool. Template availability in the catalogue does not look at pools.
 
 ---
 

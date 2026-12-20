@@ -32,7 +32,7 @@ func (s *Server) handleCreateVolume(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, "no online node can hold volumes; they need the firecracker runtime")
 		return
 	}
-	node := s.reg.PickAndReserve(cluster.Request{Volumes: true, MostRoom: true}, s.now(), cluster.NodeTTL)
+	node := s.reg.PickAndReserve(cluster.Request{Volumes: true, MostRoom: true, Paid: s.paidOrg(r.Context(), fastOrg(r))}, s.now(), cluster.NodeTTL)
 	if node == nil {
 		writeErr(w, http.StatusServiceUnavailable, "no node with room for a volume right now; retry shortly")
 		return
