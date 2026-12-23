@@ -257,6 +257,13 @@ func (l *LegacyDomains) SandboxDomainOnly(domain, origin string, next http.Handl
 // orchestrator. A hosting edge between them may replace X-Forwarded-Host.
 const PreviewHostHeader = "X-Pilldrops-Preview-Host"
 
+// VisitorHost is the host the visitor used, port included, behind a portal or
+// not. A client can forge it, so it must never grant access on its own.
+func VisitorHost(r *http.Request) string {
+	shown, _, _ := strings.Cut(cmp.Or(r.Header.Get(PreviewHostHeader), r.Header.Get("X-Forwarded-Host"), r.Host), ",")
+	return strings.TrimSpace(shown)
+}
+
 // PathPreviewTarget is where a browser navigating the path form
 // /preview/<id>/<port>/... should go instead: the same request on the
 // sandbox's own host under domain, so sandbox code never runs on the host
@@ -278,8 +285,7 @@ func PathPreviewTarget(r *http.Request, domain string, legacy *LegacyDomains) (s
 	default:
 		return "", false
 	}
-	shown, _, _ := strings.Cut(cmp.Or(r.Header.Get(PreviewHostHeader), r.Header.Get("X-Forwarded-Host"), r.Host), ",")
-	shownHost := NormalizeHost(strings.TrimSpace(shown))
+	shownHost := NormalizeHost(VisitorHost(r))
 	if strings.HasSuffix(shownHost, "."+d) {
 		return "", false
 	}

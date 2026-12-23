@@ -221,7 +221,8 @@ func (s *Server) authorizePreview(w http.ResponseWriter, r *http.Request, id str
 		})
 		return true
 	}
-	if ck, err := r.Cookie(ckName); err == nil && previewtoken.BrowserValid(key, ck.Value, id, port, gen) {
+	if ck, err := r.Cookie(ckName); err == nil && previewtoken.BrowserValid(key, ck.Value, id, port, gen) &&
+		!s.cookieFromElsewhere(r, id, port) {
 		return true
 	}
 	setPreviewGuards(w.Header(), s.previewGuardDomain(r), s.portalOrigin)
@@ -240,6 +241,54 @@ func (s *Server) authorizePreview(w http.ResponseWriter, r *http.Request, id str
 	}
 	_, _ = w.Write([]byte(page)) //nolint:errcheck // best-effort: status/headers already committed
 	return false
+}
+
+// cookieFromElsewhere reports a cookie a browser attached for a page that may
+// not use it: any other origin on a platform port, and on an app's port a
+// WebSocket from outside the sandbox, which no CORS rule would stop.
+func (s *Server) cookieFromElsewhere(r *http.Request, id string, port int) bool {
+	if rt.IsPlatformPort(port) {
+		return fromAnotherOrigin(r)
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return true
+	}
+	if strings.EqualFold(u.Host, proxy.VisitorHost(r)) {
+		return false
+	}
+	// The sandbox's other ports, its slug and its own domains are still the sandbox.
+	host := proxy.NormalizeHost(u.Host)
+	from, _, ok := proxy.ParseSandboxHost(host, s.sandboxDomain)
+	if !ok {
+		from, _, ok = s.slugTarget(r, host, s.sandboxDomain)
+	}
+	if !ok {
+		from = s.customRoute(r, host).id
+	}
+	return from != id
+}
+
+// fromAnotherOrigin reports a request another origin's page caused. All
+// sandboxes share one site, so a browser attaches the terminal's cookie to a
+// WebSocket that another sandbox's page opens, which would be a shell. A framed
+// or linked page sends no Origin, only Sec-Fetch-Site, and the terminal runs
+// the ?cmd= in its address.
+func fromAnotherOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-site", "cross-site":
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	return err != nil || !strings.EqualFold(u.Host, proxy.VisitorHost(r))
 }
 
 // previewCookieSite is the SameSite mode and Partitioned flag for a cookie a
