@@ -95,3 +95,10 @@ on every orchestrator replica *before* upgrading it. A clustered orchestrator
 starting and refusing provider keys later. A fleet that already stored vault
 secrets unencrypted under `ALLOW_PLAINTEXT_VAULT=1` keeps starting with that
 flag; see docs/deployment.md, *At-rest keys*.
+
+**Previews now check which page is asking.** Upgrade the portal before, or
+together with, the orchestrator. A proxy in front must pass `Host` with its port
+(`$http_host` in nginx, not `$host`), and `PORTAL_SANDBOX_DOMAIN` must be set on
+the orchestrator as well as the portal; otherwise desktops and live app
+connections are refused. A page in one sandbox that opens a WebSocket to a
+private app in another now needs that app's `?token=`.
