@@ -28,7 +28,8 @@ declare -A PROBES=(
   [go]='go version'
   [rust]='rustc --version && cargo --version'
   [playwright]='npx playwright --version && test -d "${PLAYWRIGHT_BROWSERS_PATH:-/ms-playwright}"'
-  [browser]='test -x /usr/local/bin/start.sh && ls /ms-playwright | grep -q chromium'
+  # 403: a website open in the browser must not reach the bridge on localhost.
+  [browser]='test -x /usr/local/bin/start.sh && ls /ms-playwright | grep -q chromium && [ "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/session/cookies)" = 403 ]'
   [desktop]='command -v chromium && pgrep -x chromium >/dev/null'
 )
 

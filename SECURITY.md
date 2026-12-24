@@ -102,3 +102,10 @@ together with, the orchestrator. A proxy in front must pass `Host` with its port
 the orchestrator as well as the portal; otherwise desktops and live app
 connections are refused. A page in one sandbox that opens a WebSocket to a
 private app in another now needs that app's `?token=`.
+
+**Browser template: rebuild it on every Firecracker node**
+(`scripts/build-template.sh browser`) and recreate sandboxes made from the old
+one. Before this, a website open in the template's Chromium could read its
+cookies and control it. The viewer now refuses callers inside the sandbox, so an
+SSH tunnel to its port 8000 no longer works; use the preview URL, or port 9222
+for CDP.

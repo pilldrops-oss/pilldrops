@@ -17,7 +17,7 @@ COPY bridge.js /app/bridge.js
 # for the bridge. Kept lean — this is the whole point vs. the noVNC desktop.
 RUN npm init -y >/dev/null 2>&1 \
     && npm install ws >/dev/null 2>&1 \
-    && npx -y playwright@1.49.0 install --with-deps chromium \
+    && npx -y playwright@1.66.1 install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/* /root/.npm /root/.cache
 
 # start.sh (auto-started by init) launches Chromium headless with CDP, then the
