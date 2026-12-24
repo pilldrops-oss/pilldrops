@@ -23,6 +23,18 @@ const CDP_PORT = 9222       // Chromium's remote-debugging port (localhost-only 
 // force a bridge-level gate for standalone use.
 const CDP_TOKEN = process.env.PD_CDP_TOKEN || ''
 
+// A website open in this Chromium can reach the bridge on localhost, past the
+// preview proxy, and would control the browser and read its cookies. The proxy
+// always connects from outside the sandbox, so callers inside are refused;
+// scripts in the sandbox use Chromium's own port, 9222. A POST that another
+// site's page sends through the proxy is refused too.
+const plainIP = a => (a || '').replace(/^::ffff:/, '')
+const refused = (req) => {
+  const from = plainIP(req.socket.remoteAddress)
+  if (!from || from === '::1' || from.startsWith('127.') || from === plainIP(req.socket.localAddress)) return true
+  return req.method !== 'GET' && ['same-site', 'cross-site'].includes(req.headers['sec-fetch-site'])
+}
+
 // Shown when the viewer is opened without the per-session token.
 const UNAUTH_PAGE = `<!doctype html><meta charset="utf-8"><title>Private browser session</title>
 <style>html,body{margin:0;height:100%;display:grid;place-items:center;background:#0e0e10;color:#e8eaed;font-family:system-ui,Segoe UI,Roboto,sans-serif}
@@ -267,8 +279,8 @@ async function pageWsUrl() {
   // Puppeteer / Stagehand / browser-use via chromium.connectOverCDP(). We serve
   // Chromium's own /json* discovery endpoints (rewriting the localhost debugger
   // URLs to this sandbox's public wss host) and proxy the /devtools/* WebSocket
-  // upgrades straight through to 127.0.0.1:9222. Chromium is launched with
-  // --remote-allow-origins=* so it accepts the proxied upgrades.
+  // upgrades straight through to 127.0.0.1:9222, without the caller's Origin,
+  // which Chromium would refuse.
   const tokenOK = (req) => {
     if (!CDP_TOKEN) return true
     if ((req.headers['x-pd-token'] || '') === CDP_TOKEN) return true
@@ -298,6 +310,9 @@ async function pageWsUrl() {
   }
 
   const server = http.createServer((req, res) => {
+    // wait_ready (MCP) probes / from inside the sandbox; it gets no page and no data.
+    if (refused(req) && req.method === 'GET' && req.url === '/') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ready'); return }
+    if (refused(req)) { res.writeHead(403, { 'Content-Type': 'application/json' }); res.end('{"error":"open this through the preview URL; inside the sandbox use port 9222"}'); return }
     const path = (req.url || '').split('?')[0]
     if (path.startsWith('/json')) {
       if (!tokenOK(req)) { res.writeHead(401); res.end('{"error":"unauthorized"}'); return }
@@ -378,6 +393,7 @@ async function pageWsUrl() {
   // (connectOverCDP('wss://<sandbox>/cdp')); /devtools/* = raw CDP passthrough.
   const wss = new WebSocket.Server({ noServer: true })
   server.on('upgrade', (req, socket, head) => {
+    if (refused(req)) { socket.destroy(); return }
     const url = req.url || ''
     if (url === '/ws' || url.startsWith('/ws?')) {
       if (!tokenOK(req)) { socket.destroy(); return }
