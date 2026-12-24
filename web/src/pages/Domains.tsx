@@ -5,6 +5,7 @@ import { useToast } from '../components/Toast'
 import { useConfirm } from '../components/ConfirmModal'
 import { errText } from '../lib/errText'
 import { invalidHostnameReason } from '../lib/hostname'
+import { visibleInterval } from '../lib/visibleInterval'
 
 // Domains — your own hostname in front of a public sandbox. The row is stored
 // immediately and stays `pending` until the platform resolves the DNS record
@@ -47,8 +48,7 @@ export default function Domains() {
   // A pending row is waiting on DNS, which the verifier re-reads every 30 s.
   useEffect(() => {
     if (!rows.some(d => d.status === 'pending')) return
-    const t = setInterval(refresh, 15000)
-    return () => clearInterval(t)
+    return visibleInterval(refresh, 15000)
   }, [rows, refresh])
 
   const add = async (e: React.FormEvent) => {

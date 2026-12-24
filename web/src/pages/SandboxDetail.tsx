@@ -14,6 +14,7 @@ import { statusPill } from './Sandboxes'
 import { usePreviewLink, forgetPreviewTokens } from '../lib/previewToken'
 import { previewPortOf, withNoVncResize } from '../lib/previewPort'
 import SandboxTerminal from '../components/SandboxTerminal'
+import { visibleInterval } from '../lib/visibleInterval'
 
 function formatDate(ts: string): string {
   try {
@@ -251,8 +252,9 @@ export function PreviewTab({
   // A starter is still booting right after launch, so keep looking until it listens.
   useEffect(() => {
     if (!nothingServing) return
-    const timer = window.setTimeout(() => setProbes(n => n + 1), 3000)
-    return () => window.clearTimeout(timer)
+    // Once per answer, so a slow probe is never dropped for the next one.
+    const stop = visibleInterval(() => { stop(); setProbes(n => n + 1) }, 3000)
+    return stop
   }, [nothingServing, detected])
 
   function chipTitle(p: PortStatus) {
@@ -444,8 +446,8 @@ export function LogsTab({ id, onOpenTerminal }: { id: string; onOpenTerminal?: (
         })
         .catch(() => {})
     load()
-    const t = setInterval(load, 3000)
-    return () => { alive = false; clearInterval(t) }
+    const stop = visibleInterval(load, 3000)
+    return () => { alive = false; stop() }
   }, [id])
 
   useEffect(() => {
@@ -721,9 +723,9 @@ function useLiveMetrics(id: string, isRunning: boolean) {
         .catch(() => {})
     }
     load()
-    const poll = setInterval(load, 5000)
+    const stopPoll = visibleInterval(load, 5000)
     const tick = setInterval(() => setNow(Date.now()), 1000)
-    return () => { alive = false; clearInterval(poll); clearInterval(tick) }
+    return () => { alive = false; stopPoll(); clearInterval(tick) }
   }, [id, isRunning])
 
   return { sample, cpuHistory, memHistory, now }
@@ -925,7 +927,7 @@ export default function SandboxDetail() {
   const [transition, setTransition] = useState<'pausing' | 'resuming' | null>(null)
 
   // Cleared on a 404 too, so a destroyed sandbox is not polled until unmount.
-  const pollRef = useRef<number | null>(null)
+  const stopPoll = useRef<(() => void) | null>(null)
   const loadSandbox = useCallback(async () => {
     if (!id) return
     try {
@@ -937,20 +939,16 @@ export default function SandboxDetail() {
       setError(null)
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Connection lost — retrying…')
-      if (e instanceof ApiError && e.status === 404 && pollRef.current !== null) {
-        window.clearInterval(pollRef.current)
-        pollRef.current = null
-      }
+      if (e instanceof ApiError && e.status === 404) stopPoll.current?.()
     }
     setLoading(false)
   }, [id])
 
   useEffect(() => {
     loadSandbox()
-    pollRef.current = window.setInterval(loadSandbox, 5000)
-    return () => {
-      if (pollRef.current !== null) window.clearInterval(pollRef.current)
-    }
+    const stop = visibleInterval(loadSandbox, 5000)
+    stopPoll.current = stop
+    return stop
   }, [loadSandbox])
 
   const previewPort = sandbox ? previewPortOf(sandbox, tplMeta) : 8000

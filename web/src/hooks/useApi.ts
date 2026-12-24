@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { visibleInterval } from '../lib/visibleInterval'
 
 interface ApiState<T> {
   data: T | null
@@ -53,9 +54,9 @@ export function usePoll<T>(fetcher: () => Promise<T>, intervalMs: number, deps: 
 
   useEffect(() => {
     run()
-    const id = setInterval(run, intervalMs)
+    const stop = visibleInterval(run, intervalMs)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- gen is a counter, not a node ref; the cleanup must bump the live value
-    return () => { gen.current++; clearInterval(id) }
+    return () => { gen.current++; stop() }
   }, [run, intervalMs])
 
   return { ...state, refetch: run }

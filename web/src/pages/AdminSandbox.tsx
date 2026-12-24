@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { adminSandbox, previewUrl } from '../api'
 import type { AdminSandboxDetail, AdminActivityRow } from '../types'
+import { visibleInterval } from '../lib/visibleInterval'
 
 const ts = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleString() : '—')
 
@@ -40,10 +41,10 @@ export default function AdminSandbox() {
   useEffect(() => {
     if (!id || d?.state !== 'active') return
     let alive = true
-    const interval = setInterval(() => {
+    const stop = visibleInterval(() => {
       adminSandbox(id).then(next => { if (alive) setD(next) }).catch(() => {})
     }, 5000)
-    return () => { alive = false; clearInterval(interval) }
+    return () => { alive = false; stop() }
   }, [id, d?.state])
 
   if (err) return <div className="wrap"><div className="empty">Failed to load sandbox: {err}</div></div>
