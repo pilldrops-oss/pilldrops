@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getCapabilities, listConnectors, listShares } from '../api'
+import { visibleInterval } from '../lib/visibleInterval'
 
 export interface ConnectAccess { privateAccess: boolean; shareLinks: boolean }
 
@@ -30,8 +31,8 @@ export function useLiveConnections(access: ConnectAccess | null): number {
       if (live) setCount(shares.filter(s => s.connected).length + connectors.filter(c => c.online).length)
     }
     void load()
-    const t = setInterval(load, 30000)
-    return () => { live = false; clearInterval(t) }
+    const stop = visibleInterval(load, 30000)
+    return () => { live = false; stop() }
   }, [access])
   return count
 }

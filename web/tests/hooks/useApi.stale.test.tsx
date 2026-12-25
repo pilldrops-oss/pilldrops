@@ -54,4 +54,33 @@ describe('usePoll', () => {
     expect(result.current.error).toBeInstanceOf(Error)
     vi.useRealTimers()
   })
+
+  it('stops while the tab is hidden and catches up on return', async () => {
+    vi.useFakeTimers()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const show = (on: boolean) => {
+      hidden.mockReturnValue(!on)
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    const fetcher = vi.fn().mockResolvedValue('ok')
+    const { unmount } = renderHook(() => usePoll(fetcher, 1000))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+
+    await act(async () => { show(false); show(true) })
+    expect(fetcher).toHaveBeenCalledTimes(2) // no turn was missed
+
+    await act(async () => { show(false); await vi.advanceTimersByTimeAsync(60_000) })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    await act(async () => { show(true) })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+
+    unmount()
+    show(false)
+    await vi.advanceTimersByTimeAsync(5000)
+    show(true)
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    hidden.mockRestore()
+    vi.useRealTimers()
+  })
 })

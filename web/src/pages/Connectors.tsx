@@ -12,6 +12,7 @@ import { timeAgo } from '../lib/launchMemory'
 import { formatCountdown } from '../lib/lifetime'
 import { useOrgRole } from '../hooks/useOrgRole'
 import { useConnectAccess } from '../hooks/useConnectAccess'
+import { visibleInterval } from '../lib/visibleInterval'
 
 const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
 
@@ -72,8 +73,7 @@ export default function Connectors() {
   useEffect(() => {
     if (!access) return
     void refresh()
-    const t = setInterval(refresh, 15000)
-    return () => clearInterval(t)
+    return visibleInterval(refresh, 15000)
   }, [refresh, access])
 
   const create = async (e: React.FormEvent) => {
